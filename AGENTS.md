@@ -99,7 +99,7 @@ tracked as GitHub issues.
 - **No UI/API path returns full paper text** for default-license papers
   (§6c): quotes ≤50 words, ≤3 per paper per answer, server-enforced.
 - Agent tools are **read-only by construction**; `query_metadata` accepts
-  only enum'd metadata ops (no model-authored SQL); sandbox runs
+  only enum'd metadata ops (no model-authored SQL); the sandbox, not built yet (D10), will run
   `--network none` with ro mounts; `drive_ui` accepts enums, never URLs or
   HTML.
 - Retrieved paper text is untrusted (injection surface) — always fenced.

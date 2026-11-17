@@ -2,7 +2,7 @@
 
 Agentic RAG over a sample of arXiv computer science papers. An agent in a side
 panel answers questions by calling tools (hybrid search, metadata queries,
-paper reading, sandboxed Python, UI driving) on a hand-built loop, and quotes
+paper reading, UI driving) on a hand-built loop, and quotes
 what it read, never more than 50 words at a time.
 
 ![The retrieval benchmark page](docs/screenshots/benchmarks.png)

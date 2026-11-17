@@ -2,7 +2,7 @@
 
 Two containers behind one origin (D13): `api` (FastAPI + the agent loop) and
 `web` (the Next.js static export served by Caddy, which also proxies `/api`).
-The sandbox (D10) is not a service — it is spawned per execution.
+The sandbox in the design (D10) is not built; when it is, it is spawned per execution, not run as a service.
 
 Ingress binds **loopback only**. How that port reaches people is the one thing
 that differs between deployments:
