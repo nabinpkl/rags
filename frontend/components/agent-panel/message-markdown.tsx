@@ -48,6 +48,9 @@ const CitationOrInertLink: Components["a"] = ({ href, children }) => {
  * override renders the same allow-listed tag react-markdown would. */
 const BLOCKS: Components = {
   a: CitationOrInertLink,
+  // An image is a request to whatever host the answer names, with whatever the
+  // answer put in the address. Its words are kept; nothing is fetched.
+  img: ({ alt }) => <span>{alt}</span>,
   p: ({ children }) => <p className="[&:not(:first-child)]:mt-3">{children}</p>,
   ul: ({ children }) => <ul className="mt-2 list-disc space-y-1 pl-5">{children}</ul>,
   ol: ({ children }) => <ol className="mt-2 list-decimal space-y-1 pl-5">{children}</ol>,
@@ -61,12 +64,15 @@ const BLOCKS: Components = {
   h3: ({ children }) => <p className="mt-3 font-semibold first:mt-0">{children}</p>,
 };
 
-function citationUrlTransform(url: string): string {
+function citationUrlTransform(url: string, verifiedPaperIds: ReadonlySet<string>): string {
   // react-markdown's defaultUrlTransform allow-lists http(s)/irc(s)/mailto/
   // xmpp and drops everything else (including our synthetic scheme) — this
   // is the one, explicit exception, everything else still goes through the
-  // library's own safe-URL check.
-  return url.startsWith(CITATION_SCHEME) ? url : defaultUrlTransform(url);
+  // library's own safe-URL check. The scheme is only ours when the id is: an
+  // answer can write `[x](citation:anything)` itself.
+  const isOurs =
+    url.startsWith(CITATION_SCHEME) && verifiedPaperIds.has(url.slice(CITATION_SCHEME.length));
+  return isOurs ? url : defaultUrlTransform(url);
 }
 
 /** react-markdown + remark-gfm, NO rehype-raw, `skipHtml: true`, NO
@@ -82,7 +88,7 @@ export function MessageMarkdown({ text, verifiedPaperIds }: MessageMarkdownProps
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
-        urlTransform={citationUrlTransform}
+        urlTransform={(url) => citationUrlTransform(url, verifiedPaperIds)}
         components={BLOCKS}
       >
         {linkifyVerifiedCitations(text, verifiedPaperIds)}

