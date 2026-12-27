@@ -3421,3 +3421,35 @@ own words every 14 words still evades overlap detection, as before.
 budget, or a tool that needs to show more than its validated arguments.
 
 Spec updated: §6c (clarification 2026-12-27), §4c (repository layout).
+
+## 2026-12-27 — a turn without an answer says why and gives the question back (D11)
+
+**Context:** once the daily budget was spent a visitor saw nothing. D11's
+fallback is a recorded run, but nothing could mark one, so the pool was empty
+and the server answered 503, which the panel did not show. A full house, a
+failed turn and a dropped connection were just as silent: the failed turn's
+`done` event lacked the fields `done` is declared with, and the panel's store
+threw on it. The one banner that did appear blamed the live budget for the
+session and per-network limits too. In every case the question was gone.
+
+**Decision:** `just showcase` lists recorded runs and marks or unmarks one for
+replay, refusing a run with no answer (how a failed turn is recorded) or whose
+every step failed; `just deploy-showcase` does the same on the site's runs.
+Every refusal before a turn starts is `{"reason": <sentence>}`, and the panel
+prints that sentence unchanged. `sse_events.unanswered_event` builds the last
+event of a turn with no answer, with `stop_reason` `error` or `busy`. In the
+panel one status, `unanswered`, covers all of them; the composer's text lives
+in the session store, and a turn that ends this way puts its question back
+there. A turn that had received nothing is dropped from the transcript; one
+that had keeps its steps and text.
+
+**Alternatives rejected:** an admin page for the flag (D13 plans one; a
+command is enough to launch, and adds no route to protect); retrying the turn
+for the visitor (it would spend a second time without being asked).
+
+**Consequence:** the `showcase` flag is the one column of `runs` that changes
+after it is written.
+
+**Revisit trigger:** the admin page is built; it should take over the marking.
+
+Spec updated: D11 (amendment 2026-12-27), §4c (repository layout).

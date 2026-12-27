@@ -61,6 +61,7 @@ export interface Citation {
 
 export interface DoneEvent {
   type: "done";
+  // "error" and "busy" mean the turn has no answer (lib/unanswered-reasons.ts).
   stop_reason: string;
   run_id: string;
   citations: Citation[];

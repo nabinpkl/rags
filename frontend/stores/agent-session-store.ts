@@ -11,6 +11,7 @@ import type {
   ToolResultSummaryEvent,
   UiActionEvent,
 } from "@/lib/sse";
+import { reasonForStop } from "@/lib/unanswered-reasons";
 
 // One discriminated union drives rendering (frontend rules: state machines) —
 // not accumulating booleans. "tool_running" carries the running tool/action
@@ -22,13 +23,16 @@ import type {
 // round 2): `applyEvent` reassigns `status` on every event including the
 // replayed stream's own tool_call/tool_result_summary/text events, so
 // `status: "replay"` set in onopen got clobbered by the replayed stream's
-// FIRST event, hiding ReplayBanner for the whole replayed answer. `mode`
+// FIRST event, hiding the replay notice for the whole replayed answer. `mode`
 // below is orthogonal on purpose: `applyEvent` never touches it.
 export type AgentStatus =
   | { kind: "idle" }
   | { kind: "streaming" }
   | { kind: "tool_running"; name: string }
-  | { kind: "capped"; reason: string };
+  // The turn ended without an answer: refused before it started (a cap, the
+  // spent budget, a full house), failed partway, or lost its connection.
+  // `reason` is a sentence for the visitor.
+  | { kind: "unanswered"; reason: string };
 
 // Session mode: set once per turn from the X-AskRAG-Mode response header
 // (use-agent-stream.ts's onopen), independent of turn lifecycle above.
@@ -114,11 +118,16 @@ export interface AgentSessionState {
   // decoupled from viewer-store (D-2) — it only ever produces this queue,
   // never consumes anything from the viewer side.
   confirmedUiActions: readonly UiActionEvent[];
+  // What is typed in the composer. Here rather than in the component so a
+  // turn that fails can put its question back even if the panel has unmounted
+  // since: nothing else on the page still holds the visitor's words.
+  draft: string;
 
+  setDraft: (text: string) => void;
   setSessionId: (id: string) => void;
   startTurn: (question: string, scope?: string | null) => void;
   applyEvent: (event: SseEvent) => void;
-  setCapped: (reason: string) => void;
+  failTurn: (reason: string) => void;
   setReplay: (reason: string) => void;
   // Atomically empties and returns confirmedUiActions — the bridge hook's
   // one-shot drain (D-2: apply each newly-confirmed action exactly once).
@@ -130,6 +139,33 @@ let nextEntryId = 0; // module-local: React list keys only, never persisted or c
 
 function replaceLastTurn(turns: Turn[], next: Turn): Turn[] {
   return turns.length === 0 ? turns : [...turns.slice(0, -1), next];
+}
+
+/** Ends the open turn with no answer. The question goes back to the composer;
+ * the turn stays only if something arrived worth keeping, and then with no
+ * step left looking as if it were still running. */
+function withUnansweredTurn(state: AgentSessionState, reason: string): Partial<AgentSessionState> {
+  const status = { kind: "unanswered" as const, reason };
+  const turn = state.turns[state.turns.length - 1];
+  if (!turn) return { status };
+  const nothingArrived = turn.timeline.length === 0 && turn.answer.length === 0;
+  const timeline = turn.timeline.map((entry) => ({
+    ...entry,
+    result: entry.result ?? {
+      type: "tool_result_summary" as const,
+      name: entry.call.type === "ui_action" ? "drive_ui" : entry.call.name,
+      ok: false,
+      error: "This step did not finish.",
+    },
+  }));
+  return {
+    status,
+    draft: state.draft || turn.question,
+    pendingCall: null,
+    turns: nothingArrived
+      ? state.turns.slice(0, -1)
+      : replaceLastTurn(state.turns, { ...turn, timeline }),
+  };
 }
 
 function paperIdFromArgs(args: Record<string, unknown>): string | null {
@@ -167,7 +203,9 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
   citationsByPaper: new Map(),
   pendingCall: null,
   confirmedUiActions: [],
+  draft: "",
 
+  setDraft: (text) => set({ draft: text }),
   setSessionId: (id) => set({ sessionId: id }),
 
   startTurn: (question, scope = null) =>
@@ -277,7 +315,9 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
         case "cost":
           return { turns: replaceLastTurn(state.turns, { ...turn, cost: event }) };
 
-        case "done":
+        case "done": {
+          const unanswered = reasonForStop(event.stop_reason);
+          if (unanswered !== null) return withUnansweredTurn(state, unanswered);
           return {
             status: { kind: "idle" as const },
             turns: replaceLastTurn(state.turns, {
@@ -287,6 +327,7 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
             }),
             citationsByPaper: mergeCitations(state.citationsByPaper, event.citations),
           };
+        }
 
         default:
           // Forward-compat: a vocabulary member parseSseEvent() accepts but
@@ -295,7 +336,7 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
       }
     }),
 
-  setCapped: (reason) => set({ status: { kind: "capped", reason } }),
+  failTurn: (reason) => set((state) => withUnansweredTurn(state, reason)),
   // Sets MODE, not status — applyEvent (above) never touches `mode`, so this
   // survives the replayed stream's own events for the whole turn.
   setReplay: (reason) => set({ mode: { kind: "replay", reason } }),
@@ -317,5 +358,6 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
       citationsByPaper: new Map(),
       pendingCall: null,
       confirmedUiActions: [],
+      draft: "",
     }),
 }));

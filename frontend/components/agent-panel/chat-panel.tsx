@@ -1,14 +1,14 @@
 "use client";
 
 import { CornerDownRight, Loader2, Sparkles, X } from "lucide-react";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, type FormEvent } from "react";
 import { useAgentStream } from "@/hooks/use-agent-stream";
 import { useAgentSessionStore } from "@/stores/agent-session-store";
 import { cn } from "@/lib/utils";
 import { ToolTimeline } from "@/components/agent-panel/tool-timeline";
 import { CostBadge } from "@/components/agent-panel/cost-badge";
 import { MessageMarkdown } from "@/components/agent-panel/message-markdown";
-import { ReplayBanner } from "@/components/agent-panel/replay-banner";
+import { TurnNotice } from "@/components/agent-panel/turn-notice";
 
 // First-run starters. They FILL the composer rather than submit it: a turn
 // costs real money against the D11 caps, and a stray tap on a suggestion
@@ -54,7 +54,8 @@ export function ChatPanel({
    * no close control to press. */
   onClose?: () => void;
 } = {}) {
-  const [question, setQuestion] = useState("");
+  const question = useAgentSessionStore((state) => state.draft);
+  const setQuestion = useAgentSessionStore((state) => state.setDraft);
   const inputRef = useRef<HTMLInputElement>(null);
   const startersLabelId = useId();
   const status = useAgentSessionStore((state) => state.status);
@@ -200,7 +201,7 @@ export function ChatPanel({
         })}
       </div>
 
-      <ReplayBanner mode={mode} status={status} />
+      <TurnNotice mode={mode} status={status} />
 
       <form
         onSubmit={handleSubmit}

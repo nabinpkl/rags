@@ -208,6 +208,13 @@ def cost_event(result: TurnResult) -> CostEvent:
     )
 
 
+def unanswered_event(stop_reason: Literal["error", "busy"]) -> DoneEvent:
+    """The terminal event of a turn that has no answer: it failed ("error"),
+    or every turn slot was taken as it started ("busy"). A `done` like any
+    other, so the stream has one shape for its last event."""
+    return DoneEvent(stop_reason=stop_reason, run_id="")
+
+
 def done_event(result: TurnResult) -> DoneEvent:
     return DoneEvent(
         stop_reason=result.stop_reason.value,

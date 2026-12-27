@@ -613,6 +613,13 @@ per-call timeout. A turn that fails midway records the calls it already paid
 for. The per-IP key is the visitor's address as our own proxies report it in
 X-Forwarded-For, never the proxy's.
 
+**Amendment (2026-12-27): no turn ends in silence.** The replay pool is
+whatever the owner has marked with `just showcase` (a run with no answer, or
+whose every step failed, is refused); while it is empty, a spent budget is a
+503. Every refusal carries a sentence for the visitor, `{"reason": …}`, which
+the panel prints as is, and a turn that fails or loses its connection says so.
+In each case the question goes back into the composer.
+
 **Revisit when.** Real traffic regularly exhausts the cap (a good problem:
 raise it, or add opt-in BYO-key for power users). Abuse defeats the edge
 rate limit → a bot challenge everywhere.
@@ -1673,6 +1680,7 @@ rags/
 │   │   │   ├── read_paper.py        # tool: extracted text spans by paper id + page range
 │   │   │   ├── run_python.py        # tool: dispatch code to sandbox/runner, collect stdout + PNGs
 │   │   │   └── drive_ui.py          # tool: enum-validated UI actions, server-verified against corpus.db (§5)
+│   │   ├── showcase.py              # `just showcase`: mark the recorded runs replay may show (D11)
 │   │   ├── ask.py                   # `just ask`: top-k hybrid search over any source's index (D21)
 │   │   ├── retrieval/               # THE source-agnostic core (D21): imports no source and no caller
 │   │   │   ├── index_schema.py      # the index contract: rag_documents, rag_chunks, rag_chunks_fts, rag_facets
@@ -1751,7 +1759,7 @@ rags/
 │   │   │   ├── tool-timeline.tsx    # live tool-call timeline rendered from SSE events (motion)
 │   │   │   ├── cost-badge.tsx       # running token/$ per conversation, from cost events
 │   │   │   ├── message-markdown.tsx # react-markdown + remark-gfm, raw HTML disabled (§6), verified-citation chips
-│   │   │   └── replay-banner.tsx    # "live budget spent — watching a recorded session" mode switch
+│   │   │   └── turn-notice.tsx      # why an answer is a recording, or did not come
 │   │   ├── shell/
 │   │   │   ├── drawer-panel.tsx     # docked column at/above a breakpoint, slide-over drawer below (#83); one element, one child instance
 │   │   │   ├── app-bar.tsx          # narrow-viewport bar: filters hamburger + agent toggle; hidden from lg:

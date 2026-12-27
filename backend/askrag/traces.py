@@ -7,7 +7,8 @@ budgets (#21), the admin dashboard, the timeline UI, evals (D14), and replay
 (D11) read back. A showcase replay is just a recorded trace flagged
 ``showcase=1`` — no separate store or format (§4c decision 3).
 
-Append-only: rows are written once by ``record_run`` and never mutated. WAL
+Append-only: rows are written once by ``record_run`` and never mutated, except
+for the ``showcase`` flag, the owner's choice made later (askrag/showcase.py). WAL
 (set by db.connect_traces) lets many processes write concurrently; readers
 never block writers. Aggregations (spend per day / session / IP) are plain SQL
 over indexed columns — the SQL is portfolio material, so no ORM (D13/§4b).
@@ -57,6 +58,13 @@ CREATE INDEX IF NOT EXISTS idx_runs_session ON runs (session_id);
 CREATE INDEX IF NOT EXISTS idx_runs_ip_day ON runs (ip_hash, day);
 CREATE INDEX IF NOT EXISTS idx_runs_showcase ON runs (showcase);
 """
+
+
+class UnknownRunError(Exception):
+    """No recorded run has this id."""
+
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"no recorded run with id {run_id!r}")
 
 
 @dataclass(frozen=True)
@@ -307,6 +315,32 @@ def tool_calls_before(run: Run, *, settings: Settings | None = None) -> tuple[To
     finally:
         conn.close()
     return tuple(call for row in rows for call in _row_to_run(row).tool_calls)
+
+
+def recent_runs(limit: int, *, settings: Settings | None = None) -> list[Run]:
+    """The latest runs, newest first."""
+    conn = _connect(_settings(settings))
+    try:
+        rows = conn.execute(
+            "SELECT * FROM runs ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_run(row) for row in rows]
+
+
+def set_showcase(run_id: str, showcase: bool, *, settings: Settings | None = None) -> None:
+    """Put a run in the replay pool or take it out (D11)."""
+    conn = _connect(_settings(settings))
+    try:
+        with conn:
+            changed = conn.execute(
+                "UPDATE runs SET showcase = ? WHERE run_id = ?", (int(showcase), run_id)
+            ).rowcount
+    finally:
+        conn.close()
+    if changed == 0:
+        raise UnknownRunError(run_id)
 
 
 def get_showcase_traces(*, settings: Settings | None = None) -> list[Run]:

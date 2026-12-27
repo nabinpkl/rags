@@ -40,7 +40,12 @@ rainbow-table lookup away from being an IP again (§6).
 just deploy-logs     # follow the containers
 just deploy-down     # stop; volumes (traces, chroma) survive
 just deploy-reseed   # rebuild the chroma volume after a re-ingest (D12 refresh)
+just deploy-showcase # list recorded runs; `mark <run_id>` adds one to the replay pool
 ```
+
+Mark a few good runs before turning the agent on: they are what a visitor sees
+once the day's live budget is spent (D11). With none marked, the panel says the
+budget is spent and answers nothing.
 
 ## Publishing it
 

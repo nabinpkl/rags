@@ -106,6 +106,18 @@ def make_app(*, settings, client) -> FastAPI:
     return app
 
 
+def unanswered(stop_reason: str) -> dict:
+    """The terminal event of a turn with no answer: every field `done` has.
+    Short of `citations`, it threw in the panel, which then showed nothing."""
+    return {
+        "type": "done",
+        "stop_reason": stop_reason,
+        "run_id": "",
+        "citations": [],
+        "retrieved": False,
+    }
+
+
 def _sse_data_lines(resp) -> list[dict]:
     return [
         json.loads(line[len("data: ") :]) for line in resp.iter_lines() if line.startswith("data: ")
@@ -258,6 +270,9 @@ def test_replay_with_no_showcase_pool_returns_503(tmp_path):
         resp = tc.post("/api/chat", json={"question": "q", "session_id": "s1"})
 
     assert resp.status_code == 503
+    # The panel shows this sentence as is, and nothing is being replayed.
+    assert "budget is spent" in resp.json()["reason"]
+    assert "recorded" not in resp.json()["reason"]
 
 
 # --- the load-bearing bridge: live stream is incremental, not buffered ----
@@ -325,7 +340,7 @@ def test_live_stream_surfaces_a_terminal_event_on_loop_exception(tmp_path, monke
             assert resp.status_code == 200
             events = _sse_data_lines(resp)
 
-    assert events == [{"type": "done", "stop_reason": "error", "run_id": ""}]
+    assert events == [unanswered("error")]
 
 
 # --- SCOPE: a landing-page claim narrows the turn, server-side -------------
@@ -622,6 +637,7 @@ def test_a_question_over_the_configured_length_is_refused(tmp_path):
     with TestClient(app) as tc:
         resp = tc.post("/api/chat", json={"question": "x" * 11})
     assert resp.status_code == 422
+    assert "10 characters" in resp.json()["reason"]
     assert traces.spend_today(settings=settings) == 0
 
 
@@ -733,7 +749,7 @@ def test_a_turn_racing_past_the_full_check_ends_with_an_error_event(tmp_path):
             events.append(json.loads(payload["data"]))
 
     anyio.run(drain)
-    assert events == [{"type": "done", "stop_reason": "error", "run_id": ""}]
+    assert events == [unanswered("busy")]
     assert slots.in_use == 1  # the other turn's slot, untouched
 
 

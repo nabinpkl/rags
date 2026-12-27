@@ -3,7 +3,7 @@
 // the composer and never submit — a turn costs money against the D11 caps,
 // so spending one must always be the visitor's own keypress.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ChatPanel } from "@/components/agent-panel/chat-panel";
 import { useAgentSessionStore } from "@/stores/agent-session-store";
 
@@ -97,5 +97,20 @@ describe("ChatPanel unretrieved answers", () => {
     });
     render(<ChatPanel />);
     expect(screen.queryByText("No paper text was retrieved for this answer.")).toBeNull();
+  });
+});
+
+describe("ChatPanel after a turn with no answer", () => {
+  it("puts the question back in the composer, ready to send again", () => {
+    render(<ChatPanel />);
+    act(() => {
+      useAgentSessionStore.getState().startTurn("what is attention?");
+      useAgentSessionStore.getState().failTurn("The live demo is answering other questions.");
+    });
+    expect(screen.getByRole("textbox", { name: /question for the agent/i })).toHaveValue(
+      "what is attention?",
+    );
+    expect(screen.getByRole("button", { name: /^ask$/i })).toBeEnabled();
+    expect(screen.getByText(/answering other questions/)).toBeInTheDocument();
   });
 });

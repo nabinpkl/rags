@@ -69,7 +69,7 @@ def check(session_id: str, ip: str, *, settings: Settings | None = None) -> Budg
         return BudgetDecision(
             Verdict.DENY,
             f"This session reached its {settings.session_message_cap}-message limit. "
-            "Start a new session to continue.",
+            "Reload the page to start a new one.",
         )
 
     ip_hash = traces.hash_ip(ip, settings=settings)
@@ -82,8 +82,7 @@ def check(session_id: str, ip: str, *, settings: Settings | None = None) -> Budg
     if traces.spend_today(settings=settings) >= settings.global_daily_spend_cap_usd:
         return BudgetDecision(
             Verdict.REPLAY,
-            "The live demo's daily budget is spent — showing a recorded session instead. "
-            "Live chat resumes tomorrow.",
+            "The live demo's daily budget is spent. Live chat resumes tomorrow.",
         )
 
     return _ALLOW

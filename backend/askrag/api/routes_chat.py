@@ -150,7 +150,7 @@ async def _stream_live_turn(
     # route's `full` check is the fast refusal; this is the atomic one that
     # catches requests racing past it.
     if not slots.try_acquire():
-        yield {"data": json.dumps({"type": "done", "stop_reason": "error", "run_id": ""})}
+        yield {"data": json.dumps(sse_events.serialize(sse_events.unanswered_event("busy")))}
         return
     try:
         async for payload in _run_live_turn(
@@ -264,7 +264,7 @@ async def _run_live_turn(
             tg.cancel_scope.cancel()
 
     if outcome.error is not None:
-        yield {"data": json.dumps({"type": "done", "stop_reason": "error", "run_id": ""})}
+        yield {"data": json.dumps(sse_events.serialize(sse_events.unanswered_event("error")))}
         return
 
     result = outcome.result
@@ -307,6 +307,19 @@ def _resolve_scope(foundation_id: str | None, settings: Settings) -> tuple[str, 
     return scope
 
 
+def _refusal(
+    status_code: int, reason: str, *, session_id: str | None = None, retry_after: int | None = None
+) -> JSONResponse:
+    """A turn refused before it starts: a plain HTTP error, so the SSE
+    vocabulary stays untouched. The panel prints `reason` as it is."""
+    headers = {}
+    if session_id is not None:
+        headers["X-AskRAG-Session-Id"] = session_id
+    if retry_after is not None:
+        headers["Retry-After"] = str(retry_after)
+    return JSONResponse(status_code=status_code, content={"reason": reason}, headers=headers)
+
+
 @router.post("/api/chat", response_model=None, dependencies=[Depends(require_agent)])
 async def post_chat(
     body: ChatRequest,
@@ -317,9 +330,8 @@ async def post_chat(
     settings: Settings = Depends(get_settings),
 ) -> JSONResponse | EventSourceResponse:
     if len(body.question) > settings.chat_question_max_chars:
-        raise HTTPException(
-            status_code=422,
-            detail=f"question is over {settings.chat_question_max_chars} characters",
+        return _refusal(
+            422, f"That question is over {settings.chat_question_max_chars} characters. Shorten it."
         )
     session_id = body.session_id or uuid4().hex
     ip = _client_ip(request, settings)
@@ -327,20 +339,15 @@ async def post_chat(
     decision = budgets.check(session_id, ip, settings=settings)
 
     if decision.verdict is budgets.Verdict.DENY:
-        # A pre-flight rejection is a plain HTTP error, not a stream — the
-        # SSE vocabulary stays untouched by the reject path.
-        return JSONResponse(
-            status_code=429,
-            content={"reason": decision.reason},
-            headers={"X-AskRAG-Session-Id": session_id},
-        )
+        return _refusal(429, decision.reason, session_id=session_id)
 
     if decision.verdict is budgets.Verdict.REPLAY:
         pool = traces.get_showcase_traces(settings=settings)
         if not pool:
-            raise HTTPException(
-                status_code=503, detail="Replay unavailable: no showcase traces recorded yet."
+            _logger.warning(
+                "askrag.api.chat: budget spent and no showcase run to replay (just showcase)"
             )
+            return _refusal(503, decision.reason, session_id=session_id)
         run = _choose_showcase(pool, session_id)
         return EventSourceResponse(
             _stream_replay(run, settings),
@@ -358,10 +365,11 @@ async def post_chat(
     if slots.full:
         # 503, not 429: nothing about this visitor tripped a cap, and the
         # frontend treats a 429 as the session being capped for good.
-        return JSONResponse(
-            status_code=503,
-            content={"reason": "The live demo is answering other questions. Try again shortly."},
-            headers={"Retry-After": "10", "X-AskRAG-Session-Id": session_id},
+        return _refusal(
+            503,
+            "The live demo is answering other questions. Try again shortly.",
+            session_id=session_id,
+            retry_after=10,
         )
 
     scope = _resolve_scope(body.foundation_id, settings)

@@ -209,6 +209,12 @@ repl *ARGS:
     question="${question#q=}"
     cd backend && if [ -z "$question" ]; then uv run python -m askrag.cli; else uv run python -m askrag.cli "$question"; fi
 
+# The recorded runs the site replays once the day's live budget is spent (D11).
+# Bare lists the latest; `just showcase mark <run_id>` and `unmark` change the
+# pool. This is the local traces.db; the site's is `just deploy-showcase`.
+showcase *ARGS:
+    cd backend && uv run python -m askrag.showcase {{ARGS}}
+
 # Agent loop smoke (#23/#24): cheap-first validation via OpenRouter before
 # spending on Haiku. Needs ASKRAG_AGENT_API_BASE_URL=https://openrouter.ai/api
 # (no trailing /v1 — the anthropic SDK appends /v1/messages itself) and
@@ -275,6 +281,10 @@ deploy-down *ARGS:
 # Follow container logs
 deploy-logs *ARGS:
     {{compose}} logs -f {{ARGS}}
+
+# `just showcase` on the site's own runs, inside the api container
+deploy-showcase *ARGS:
+    {{compose}} exec api python -m askrag.showcase {{ARGS}}
 
 # Re-seed the chroma volume from the host snapshot — run after a re-ingest
 # (D12: refreshing prod = new snapshot + restart), NOT part of a normal deploy

@@ -100,14 +100,6 @@ describe("agent-session-store — status is one discriminated union", () => {
     );
   });
 
-  it("setCapped drives status directly", () => {
-    useAgentSessionStore.getState().setCapped("budget exceeded");
-    expect(useAgentSessionStore.getState().status).toEqual({
-      kind: "capped",
-      reason: "budget exceeded",
-    });
-  });
-
   it("setReplay drives mode, not status", () => {
     useAgentSessionStore.getState().setReplay("showcase session");
     expect(useAgentSessionStore.getState().mode).toEqual({
@@ -120,7 +112,7 @@ describe("agent-session-store — status is one discriminated union", () => {
 describe("agent-session-store — mode is orthogonal to status (round 2 regression)", () => {
   // The bug: applyEvent reassigned `status` on every event, so a `status:
   // "replay"` set in onopen was clobbered by the replayed stream's own
-  // first event, hiding ReplayBanner for the whole replayed answer. `mode`
+  // first event, hiding the replay notice for the whole replayed answer. `mode`
   // must survive a full run of lifecycle events untouched.
   it("mode stays replay across a full turn of applyEvent calls", () => {
     const { startTurn, applyEvent, setReplay } = useAgentSessionStore.getState();
@@ -378,5 +370,54 @@ describe("agent-session-store — a transcript belongs to one scope", () => {
   it("defaults to the whole indexed set when no claim is named", () => {
     useAgentSessionStore.getState().startTurn("anything");
     expect(useAgentSessionStore.getState().scope).toBeNull();
+  });
+});
+
+describe("agent-session-store — a turn that ends without an answer", () => {
+  const state = () => useAgentSessionStore.getState();
+
+  it("hands the question back and drops the turn when nothing had arrived", () => {
+    state().startTurn("what is attention?");
+    state().failTurn("The live demo's daily budget is spent.");
+    expect(state().status).toEqual({
+      kind: "unanswered",
+      reason: "The live demo's daily budget is spent.",
+    });
+    expect(state().draft).toBe("what is attention?");
+    expect(state().turns).toEqual([]);
+  });
+
+  it("keeps the steps and text that did arrive, with no step left spinning", () => {
+    state().startTurn("q");
+    state().applyEvent({ type: "text", text: "Let me look." });
+    state().applyEvent({ type: "tool_call", name: "search_corpus", args: { query: "x" } });
+    state().failTurn("The connection dropped.");
+    const [turn] = state().turns;
+    expect(turn.answer).toBe("Let me look.");
+    expect(turn.timeline[0].result).toMatchObject({ ok: false });
+    expect(state().draft).toBe("q");
+  });
+
+  it.each(["error", "busy"])("treats done(%s) from the server as an unanswered turn", (reason) => {
+    state().startTurn("q");
+    state().applyEvent({ type: "tool_call", name: "search_corpus", args: { query: "x" } });
+    state().applyEvent({
+      type: "done",
+      stop_reason: reason,
+      run_id: "",
+      citations: [],
+      retrieved: false,
+    });
+    expect(state().status.kind).toBe("unanswered");
+    expect(state().draft).toBe("q");
+    // Not "no paper text was retrieved": the turn never got to say.
+    expect(state().turns[0].retrieved).toBeNull();
+  });
+
+  it("clears the notice when the next question is asked", () => {
+    state().startTurn("q");
+    state().failTurn("busy");
+    state().startTurn("q");
+    expect(state().status).toEqual({ kind: "streaming" });
   });
 });
