@@ -1,11 +1,29 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render as renderPlain, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToolTimeline } from "@/components/agent-panel/tool-timeline";
-import { fetchCatalogFacets } from "@/lib/api-client";
+import { ApiError, fetchCatalogFacets, fetchPaperDetail } from "@/lib/api-client";
 import type { TimelineEntry } from "@/stores/agent-session-store";
 
-vi.mock("@/lib/api-client", () => ({ fetchCatalogFacets: vi.fn() }));
+vi.mock("@/lib/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api-client")>()),
+  fetchCatalogFacets: vi.fn(),
+  fetchPaperDetail: vi.fn(),
+}));
+
+const TITLES: Record<string, string> = { "2401.00001": "Chains of Thought" };
+
+beforeEach(() => {
+  vi.mocked(fetchPaperDetail).mockImplementation(async (id) => {
+    if (!(id in TITLES)) throw new ApiError(`/api/papers/${id}`, 404);
+    return { arxiv_id: id, title: TITLES[id] } as Awaited<ReturnType<typeof fetchPaperDetail>>;
+  });
+});
+
+function render(ui: ReactElement) {
+  return renderPlain(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+}
 
 describe("ToolTimeline", () => {
   it("renders tool_call and ui_action entries in order, resolved to ok/error only", () => {
@@ -35,6 +53,22 @@ describe("ToolTimeline", () => {
     expect(rows[0]).not.toHaveTextContent(/chunk|score/i);
     expect(rows[1]).toHaveTextContent("Opening paper2401.00001");
     expect(rows[1]).toHaveTextContent("running"); // no paired result yet
+  });
+
+  it("names a paper by its title, and one we do not hold by its number", async () => {
+    const read = (id: number, paperId: string): TimelineEntry => ({
+      id,
+      call: { type: "tool_call", name: "read_paper", args: { paper_id: paperId } },
+      result: { type: "tool_result_summary", name: "read_paper", ok: true, error: null },
+    });
+    render(<ToolTimeline entries={[read(1, "2401.00001"), read(2, "9999.99999")]} />);
+
+    expect(await screen.findByText("Chains of Thought")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchPaperDetail).toHaveBeenCalledWith("9999.99999", expect.anything()),
+    );
+    expect(screen.queryByText("2401.00001")).not.toBeInTheDocument();
+    expect(screen.getByText("9999.99999")).toBeInTheDocument();
   });
 
   it("renders a failed result's error text", () => {
@@ -89,11 +123,7 @@ describe("ToolTimeline", () => {
         result: { type: "tool_result_summary", name: "drive_ui", ok: true, error: null },
       },
     ];
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <ToolTimeline entries={entries} />
-      </QueryClientProvider>,
-    );
+    render(<ToolTimeline entries={entries} />);
     expect(screen.getByRole("listitem")).toHaveTextContent("Filtered the listcs.RO");
     expect(await screen.findByText("Robotics")).toBeInTheDocument();
   });

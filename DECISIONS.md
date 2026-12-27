@@ -3741,3 +3741,25 @@ page's, and recorded runs would need it too); paper titles in place of arXiv ids
 **Revisit trigger:** a tool whose arguments do not fit one line.
 
 Spec updated: §4c tree.
+
+## 2026-12-27 — a step names its paper by title, and has its own icon (amends the entry above)
+
+**Context:** the entry above kept arXiv numbers in the steps, to save a request
+per step, and every step but the page actions had the same wrench. The owner
+asked for titles, and for an icon per kind of step.
+
+**Decision:** a step about a paper shows its title, from the request the reader
+makes when it opens that paper (`use-paper-detail.ts`), so each paper is asked
+for once and opening it later costs nothing more. It is our own API, never
+arxiv.org. A paper we do not hold keeps its number. `describeStep` returns the
+icon with the words, and the test that holds the words to the backend's tools
+also holds each kind to an icon no other kind uses.
+
+**Alternatives rejected:** the title on the stream (the page can already look it
+up, and recorded runs would need it too).
+
+**Consequence:** the number shows for the moment before its title arrives.
+
+**Revisit trigger:** turns that touch so many papers that the requests show.
+
+Spec updated: no.

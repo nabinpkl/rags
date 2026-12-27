@@ -10,12 +10,15 @@ const found = (file: string, pattern: RegExp) =>
   [...source(file).matchAll(pattern)].map((match) => match[1]);
 
 const tool = (name: string, args: Record<string, unknown> = {}) =>
-  describeStep({ type: "tool_call", name, args }, (code) => (code === "cs.RO" ? "Robotics" : code));
+  describeStep(
+    { type: "tool_call", name, args },
+    { topic: args.category ? "Robotics" : undefined },
+  );
 const action = (name: string, args: Record<string, unknown> = {}) =>
   describeStep({ type: "ui_action", action: name, args });
 
 describe("describeStep", () => {
-  it("has words for every tool, lookup and page action the backend has", () => {
+  it("has words and an icon of its own for every tool, lookup and page action the backend has", () => {
     const tools = found("registry.py", /^ {4}"(\w+)": ToolSpec\(/gm);
     const lookups = found("query_metadata.py", /op: Literal\["(\w+)"\]/g);
     const actions = found("drive_ui.py", /action: Literal\["(\w+)"\]/g);
@@ -29,6 +32,14 @@ describe("describeStep", () => {
     for (const op of lookups) expect(tool("query_metadata", { op }).done, op).not.toBe(unknown);
     const otherAction = action("something_new").done;
     for (const name of actions) expect(action(name).done, name).not.toBe(otherAction);
+
+    const icons = [
+      ...plainTools.map((name) => tool(name).icon),
+      ...lookups.map((op) => tool("query_metadata", { op }).icon),
+      ...actions.map((name) => action(name).icon),
+    ];
+    expect(new Set(icons).size).toBe(icons.length);
+    expect(icons).not.toContain(tool("something_new").icon);
   });
 
   it.each([
@@ -40,7 +51,7 @@ describe("describeStep", () => {
     [{ query: "arms", year_min: 2024, year_max: 2026 }, "“arms”, 2024 to 2026"],
     [{ query: "arms", year_min: 2026, year_max: 2026 }, "“arms”, 2026"],
   ])("says what a search looked for: %j", (args, detail) => {
-    expect(tool("search_corpus", args)).toEqual({
+    expect(tool("search_corpus", args)).toMatchObject({
       doing: "Searching papers",
       done: "Searched papers",
       detail,
@@ -55,6 +66,14 @@ describe("describeStep", () => {
     [{ page_end: 3 }, "2602.02985, up to page 3"],
   ])("says which pages were read: %j", (args, detail) => {
     expect(tool("read_paper", { paper_id: "2602.02985", ...args }).detail).toBe(detail);
+  });
+
+  it("names a paper by its title when it is known", () => {
+    const read = { type: "tool_call" as const, name: "read_paper" };
+    const args = { paper_id: "2602.02985", page_start: 5, page_end: 13 };
+    expect(describeStep({ ...read, args }, { paper: "A Study of Arms" }).detail).toBe(
+      "A Study of Arms, pages 5 to 13",
+    );
   });
 
   it.each([
