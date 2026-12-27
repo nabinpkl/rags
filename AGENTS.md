@@ -157,9 +157,14 @@ tracked as GitHub issues.
   `docs/rag-at-scale/README.md`.
 - Deploy (#81): `just deploy` (compose up on loopback), plus `deploy-logs`,
   `deploy-down`, `deploy-reseed`, `deploy-showcase` (which recorded runs
-  replay once the budget is spent; `just showcase` locally). Runbook: `deploy/README.md`. How this host
-  publishes the site is private: it lives in `deploy/private/` (gitignored),
-  and nothing committed, no issue and no PR names it.
+  replay once the budget is spent; `just showcase` locally) and
+  `deploy/backup-traces.sh` (the run history, nightly). Runbook:
+  `deploy/README.md`. How this host publishes the site is private: it lives in
+  `deploy/private/` (gitignored), and nothing committed, no issue and no PR
+  names it.
+- Self-attack (#38): `just attack` runs every limit and a hostile paper against
+  a scripted model that obeys everything, free and offline; its cases are also
+  evals tests. `--live` adds the real model, for a few cents.
   <!-- Update this section as recipes land; wrong commands are worse than none. -->
 
 ## Evolving this file (coordinator mandate)
