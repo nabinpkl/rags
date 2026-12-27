@@ -28,6 +28,7 @@ const FACETS: CatalogFacetsResponse = {
     { value: "2607", papers: 13_010 },
   ],
   total: 65_503,
+  updated: "2026-10-17",
 };
 
 describe("CatalogFilters — the view's scope", () => {

@@ -17,6 +17,8 @@ export const AGENT_TOOLS = ["search_corpus", "query_metadata", "read_paper", "dr
 // there is a change here.
 export const MAX_ROUNDS = 8;
 const QUOTE_WORDS = 50;
+/** `agent_model` in the reader's words, held to it by a test. */
+export const AGENT_MODEL = "Claude Haiku 5.5";
 const QUOTES_PER_PAPER = 3;
 
 /** One question through the loop: the budget gate, the model choosing
@@ -26,7 +28,7 @@ export function AgentDiagram() {
   return (
     <Figure
       viewBox="0 0 1000 400"
-      label={`Agent: question, budget gate, Claude Haiku 4.5, four read-only tools, at most ${MAX_ROUNDS} rounds, fenced results, answer with quotes of at most ${QUOTE_WORDS} words, ${QUOTES_PER_PAPER} per paper.`}
+      label={`Agent: question, budget gate, ${AGENT_MODEL}, four read-only tools, at most ${MAX_ROUNDS} rounds, fenced results, answer with quotes of at most ${QUOTE_WORDS} words, ${QUOTES_PER_PAPER} per paper.`}
     >
       <ArrowDefs id={id} />
       <Box x={20} y={105} w={155} h={90} title="Question" lines={["chat panel"]} />
@@ -49,7 +51,7 @@ export function AgentDiagram() {
         h={130}
         tone="teal"
         title="Claude"
-        lines={["Haiku 4.5", "tool choice"]}
+        lines={[AGENT_MODEL.replace("Claude ", ""), "tool choice"]}
       />
       <Arrow id={id} d="M390 150 H426" />
 

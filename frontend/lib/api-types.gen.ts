@@ -234,6 +234,8 @@ export interface components {
             months: components["schemas"]["CatalogBucket"][];
             /** Total */
             total: number;
+            /** Updated */
+            updated: string;
         };
         /**
          * CatalogPaper

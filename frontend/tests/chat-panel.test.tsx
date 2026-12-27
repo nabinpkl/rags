@@ -100,6 +100,15 @@ describe("ChatPanel unretrieved answers", () => {
   });
 });
 
+describe("ChatPanel before the first question", () => {
+  it("says what is saved and who processes it", () => {
+    render(<ChatPanel />);
+    expect(screen.getByText(/questions and answers are saved/i)).toHaveTextContent(
+      /Anthropic and OpenRouter process them/,
+    );
+  });
+});
+
 describe("ChatPanel after a turn with no answer", () => {
   it("puts the question back in the composer, ready to send again", () => {
     render(<ChatPanel />);

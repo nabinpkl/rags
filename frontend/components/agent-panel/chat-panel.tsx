@@ -160,6 +160,13 @@ export function ChatPanel({
                 </li>
               ))}
             </ul>
+            {/* Said before the first question, since that is the last moment
+                it can change what someone types. */}
+            <p className="text-machine-muted mt-7 text-[12px] leading-relaxed text-pretty">
+              Questions and answers are saved with a scrambled form of your network address, for
+              the daily limits. Anthropic and OpenRouter process them, so please leave out personal
+              details.
+            </p>
           </div>
         )}
         {turns.map((turn) => {

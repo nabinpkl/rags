@@ -160,6 +160,7 @@ export function CatalogView({
                     readerHref={readerHref}
                     rememberAs={view}
                     heading={heading}
+                    updated={facets?.updated}
                   />
                 )}
               </div>

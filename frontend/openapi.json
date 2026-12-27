@@ -624,6 +624,10 @@
                     "total": {
                         "type": "integer",
                         "title": "Total"
+                    },
+                    "updated": {
+                        "type": "string",
+                        "title": "Updated"
                     }
                 },
                 "type": "object",
@@ -631,7 +635,8 @@
                     "holdings",
                     "categories",
                     "months",
-                    "total"
+                    "total",
+                    "updated"
                 ],
                 "title": "CatalogFacetsResponse",
                 "description": "Counts for the three dimensions the filter offers as lists.\n\nEach dimension is counted with every OTHER filter applied but not its own,\nso the numbers answer \"what would I get if I picked this instead\", which\nis the question a reader is asking when they look at the list."

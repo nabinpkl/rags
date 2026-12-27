@@ -84,6 +84,7 @@ export function CatalogResults({
   readerHref,
   rememberAs,
   heading,
+  updated,
 }: {
   papers: CatalogPaper[];
   total: number;
@@ -102,6 +103,8 @@ export function CatalogResults({
   /** A fixed page name in place of the filter said back, for a view whose
    * scope is pinned and so is the page's identity (the demo). */
   heading?: { title: string; subtitle: string };
+  /** The ISO date the collection was built, once the facets have loaded. */
+  updated?: string;
 }) {
   // Here rather than in the list: the list unmounts while a new filter's
   // first page loads, and the reset to the top has to happen then, not once
@@ -132,9 +135,12 @@ export function CatalogResults({
           </h1>
           {heading && <p className="text-muted mt-1 text-[13.5px]">{heading.subtitle}</p>}
         </div>
-        <p className="text-muted shrink-0 font-mono text-[11px] tracking-[0.08em] tabular-nums uppercase">
-          {loading && papers.length === 0 ? "counting" : `${total.toLocaleString()} found`}
-        </p>
+        <div className="text-muted shrink-0 text-right font-mono text-[11px] tracking-[0.08em] tabular-nums uppercase">
+          <p>{loading && papers.length === 0 ? "counting" : `${total.toLocaleString()} found`}</p>
+          {/* Its line is there before the date is, so the list does not move
+              down when the facets arrive. */}
+          <p className="mt-1">{updated ? `Updated ${formatDate(updated)}` : "\u00a0"}</p>
+        </div>
       </div>
 
       {papers.length === 0 ? (

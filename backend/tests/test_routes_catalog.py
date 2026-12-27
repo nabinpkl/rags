@@ -1,5 +1,7 @@
 """routes_catalog: the one list surface that shows papers we cannot retrieve."""
 
+import sqlite3
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -155,6 +157,15 @@ def test_a_facet_drops_its_own_filter_so_the_counts_answer_what_if(client):
     # The month facet keeps the category filter, because only its own is dropped.
     assert {bucket["value"]: bucket["papers"] for bucket in body["months"]} == {"2607": 1}
     assert body["total"] == 1
+
+
+def test_the_facets_say_when_the_collection_was_last_updated(client, tmp_path):
+    """The collection is a dated copy of arXiv, so the list says of when."""
+    conn = sqlite3.connect(tmp_path / "corpus.db")
+    with conn:
+        conn.execute("UPDATE meta SET value = '2026-10-17T20:02:38+00:00' WHERE key = 'built_at'")
+    conn.close()
+    assert client.get("/api/catalog/facets").json()["updated"] == "2026-10-17"
 
 
 def test_a_category_bucket_carries_its_arxiv_name(client):

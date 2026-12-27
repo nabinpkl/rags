@@ -1,4 +1,4 @@
-import { AgentDiagram } from "@/components/architecture/agent-diagram";
+import { AGENT_MODEL, AgentDiagram } from "@/components/architecture/agent-diagram";
 import { ArchitectureSection } from "@/components/architecture/architecture-section";
 import { RecallBars } from "@/components/architecture/recall-bars";
 import { RetrievalDiagram } from "@/components/architecture/retrieval-diagram";
@@ -38,7 +38,7 @@ export default function ArchitecturePage() {
         <ArchitectureSection
           id="agent"
           title="Agent"
-          subtitle="Claude Haiku 4.5, four read-only tools, a budget gate."
+          subtitle={`${AGENT_MODEL}, four read-only tools, a budget gate.`}
         >
           <AgentDiagram />
         </ArchitectureSection>

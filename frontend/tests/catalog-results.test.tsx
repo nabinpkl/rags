@@ -42,6 +42,24 @@ function paper(overrides: Partial<CatalogPaper> = {}): CatalogPaper {
 }
 
 describe("CatalogResults", () => {
+  it("says when the collection was last updated", () => {
+    render(
+      <CatalogResults
+        papers={[paper()]}
+        total={1}
+        state={EMPTY_FILTER}
+        topic={null}
+        loading={false}
+        page={LAST_PAGE}
+        scrollElement={scroller()}
+        readerHref={(id) => `/demo?paper=${id}`}
+        rememberAs="catalog"
+        updated="2026-10-17"
+      />,
+    );
+    expect(screen.getByText("Updated 17 Oct 2026")).toBeInTheDocument();
+  });
+
   it("says the topic by name in the heading, and by code when it has none", () => {
     const state = { ...EMPTY_FILTER, category: "cs.RO" };
     const { rerender } = render(

@@ -127,6 +127,7 @@ class CatalogFacetsResponse(BaseModel):
     categories: list[CatalogBucket]
     months: list[CatalogBucket]
     total: int
+    updated: str  # ISO date the corpus was built: what "all papers" is as of
 
 
 def fts_query(raw: str) -> str | None:
@@ -331,6 +332,9 @@ def get_catalog_facets(
             ],
             months=_facet(conn, "substr(papers.arxiv_id, 1, 4)", by_month, params_m, match),
             total=_count(conn, match, category, month, holding),
+            updated=conn.execute("SELECT value FROM meta WHERE key = 'built_at'").fetchone()[0][
+                :10
+            ],
         )
     finally:
         conn.close()
