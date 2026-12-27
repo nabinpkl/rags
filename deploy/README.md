@@ -73,7 +73,9 @@ just deploy
 Put any HTTPS reverse proxy in front of the loopback port. Host-specific
 pieces go in `deploy/private/`, which is gitignored: `just deploy` layers
 `deploy/private/compose.prod.yml` on top of `compose.yml` when it exists, and
-the justfile imports `deploy/private/recipes.just`. A service added there
+the justfile imports `deploy/private/recipes.just`. It also sources
+`deploy/private/secrets.sh`, which can export the provider keys from a secret
+manager; they win over the ones in `deploy/.env`. A service added there
 reaches the gateway at `http://web:8080` over the compose network.
 
 The proxy in front has to:

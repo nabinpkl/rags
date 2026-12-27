@@ -245,6 +245,11 @@ deploy *ARGS:
         exit 1
     fi
     set -a; . deploy/.env; set +a
+    # A host that keeps its keys in a secret manager exports them here. They win
+    # over deploy/.env, because compose prefers the environment to that file.
+    if [ -f deploy/private/secrets.sh ]; then
+        . deploy/private/secrets.sh
+    fi
     # The thumbnail cache is the one corpus path the api WRITES (D19), and the
     # container runs as uid/gid 10001 while the tree belongs to whoever ran
     # `just thumbnails`. Checked here because the symptom otherwise is every
