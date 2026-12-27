@@ -414,3 +414,29 @@ def test_a_shared_budget_counts_quotes_across_calls():
         for i in (0, 18, 36, 54)
     ]
     assert dropped == [0, 0, 0, 1]
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("query_metadata", {"op": "paper_facets", "paper_id": "2608.13524"}),
+        ("drive_ui", {"action": "open_paper", "paper_id": "2608.13524"}),
+        ("read_paper", {"paper_id": "2608.13524"}),
+    ],
+)
+def test_a_paper_a_tool_found_by_its_id_may_be_named(name, args):
+    """Each of these looks the id up in the corpus and fails if it is not there,
+    so a success is a real paper. A table of titles and years came out with every
+    id struck, because only searching and reading counted as finding a paper."""
+    found = ToolCallRecord(name=name, args=args, ok=True)
+    missing = ToolCallRecord(name=name, args=args, ok=False, error="no such paper")
+    assert answer_guard.retrieved_paper_ids([found]) == {"2608.13524"}
+    # Asking is not finding: otherwise a call for any id would license it.
+    assert answer_guard.retrieved_paper_ids([missing]) == set()
+
+
+def test_counting_papers_names_none():
+    count = ToolCallRecord(
+        name="query_metadata", args={"op": "count_papers", "category": "cs.CL"}, ok=True
+    )
+    assert answer_guard.retrieved_paper_ids([count]) == set()

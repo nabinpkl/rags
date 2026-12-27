@@ -45,6 +45,7 @@ _logger = logging.getLogger(__name__)
 # new-style only, so an old-style id can never be one this turn retrieved.
 _ID_IN_TEXT = re.compile(r"(?<![\w.])(\d{4}\.\d{4,5})(v\d+)?(?![\d])")
 _WORD = re.compile(r"\w+")
+_TAKES_A_PAPER_ID = frozenset({"read_paper", "query_metadata", "drive_ui"})
 
 
 @dataclass
@@ -86,8 +87,9 @@ def retrieved_paper_ids(tool_calls: Sequence[ToolCallRecord]) -> frozenset[str]:
     """Papers these calls actually retrieved — the citation allow-list.
 
     Successful `search_corpus` results contribute their citations' paper ids;
-    successful `read_paper` calls contribute the paper they read (it produces
-    no Citations of its own — known gap, issue #27). A FAILED call contributes
+    the tools that take one paper's id contribute that id (they produce no
+    Citations of their own — known gap, issue #27), since each looks it up in
+    the corpus and fails when it is not there. A FAILED call contributes
     nothing: otherwise merely asking for a paper would authorize citing it.
     """
     allowed: set[str] = set()
@@ -95,7 +97,7 @@ def retrieved_paper_ids(tool_calls: Sequence[ToolCallRecord]) -> frozenset[str]:
         if not call.ok:
             continue
         allowed.update(citation.paper_id for citation in call.citations)
-        if call.name == "read_paper":
+        if call.name in _TAKES_A_PAPER_ID:
             paper_id = call.args.get("paper_id")
             if isinstance(paper_id, str) and paper_id:
                 allowed.add(paper_id)
