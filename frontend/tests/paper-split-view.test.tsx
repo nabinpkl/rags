@@ -5,7 +5,7 @@
 // this file is about the split-view's layout/header contract and the
 // #29 wiring gap (citationsByPaper -> the detail hook's chunk ids).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { PaperSplitView } from "@/components/viewer/paper-split-view";
 import { useViewerStore } from "@/stores/viewer-store";
 import { useAgentSessionStore } from "@/stores/agent-session-store";
@@ -125,7 +125,7 @@ describe("PaperSplitView", () => {
   });
 });
 
-// The split keys on the viewer's OWN width (`@container` + `@3xl:`), not the
+// The split keys on the viewer's OWN width (`@container` + `@2xl:`), not the
 // viewport's: with the agent panel docked, a 1040px window leaves this region
 // 620px, and a viewport breakpoint gave the PDF 300px beside a 320px pane of
 // "no excerpts yet".
@@ -168,7 +168,18 @@ describe("PaperSplitView layout", () => {
 
     expect(container.firstElementChild?.className).toMatch(/@container/);
     const disclosure = screen.getByRole("button", { name: /cited excerpts/i });
-    expect(disclosure.className).toMatch(/@3xl:hidden/);
+    expect(disclosure.className).toMatch(/@2xl:hidden/);
     expect(disclosure.className).not.toMatch(/\bmd:/);
+  });
+
+  it("shows the passages without being asked, and lets a stacked reader fold them away", () => {
+    useViewerStore.getState().setPaper("1409.7842");
+    mockDetail(loaded([EXCERPT]));
+    render(<PaperSplitView />);
+
+    const disclosure = screen.getByRole("button", { name: /cited excerpts/i });
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
   });
 });

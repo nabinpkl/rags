@@ -100,6 +100,38 @@ describe("ChatPanel unretrieved answers", () => {
   });
 });
 
+describe("ChatPanel paper links", () => {
+  function answerNaming(paperId: string) {
+    const { startTurn, applyEvent } = useAgentSessionStore.getState();
+    startTurn("which paper?");
+    applyEvent({ type: "text", text: `Read ${paperId}.` });
+    applyEvent({
+      type: "done",
+      stop_reason: "end_turn",
+      run_id: "r1",
+      retrieved: true,
+      citations: [{ paper_id: paperId, chunk_ids: ["c1"] }],
+    });
+  }
+
+  it("follow the page's own reader when it has one", () => {
+    answerNaming("2608.13524");
+    render(<ChatPanel paperLink={{ href: (id) => `/demo?month=2608&paper=${id}` }} />);
+    expect(screen.getByRole("link", { name: "2608.13524" })).toHaveAttribute(
+      "href",
+      "/demo?month=2608&paper=2608.13524",
+    );
+  });
+
+  it("open the demo's reader in a new tab from a page without one, keeping the chat", () => {
+    answerNaming("2608.13524");
+    render(<ChatPanel />);
+    const link = screen.getByRole("link", { name: "2608.13524" });
+    expect(link).toHaveAttribute("href", "/demo?paper=2608.13524");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+});
+
 describe("ChatPanel before the first question", () => {
   it("says what is saved and who processes it", () => {
     render(<ChatPanel />);

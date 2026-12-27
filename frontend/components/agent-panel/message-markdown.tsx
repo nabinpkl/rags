@@ -1,12 +1,24 @@
 "use client";
 
+import Link from "next/link";
+import { useMemo, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { arxivAbsUrl } from "@/lib/arxiv-links";
+
+/** Where a paper named in an answer opens. The page decides, as it does for a
+ * list's cards: the demo opens it in place, beside the chat. */
+export interface PaperLink {
+  href: (arxivId: string) => string;
+  /** For a page that following the link would leave, chat and all. */
+  newTab?: boolean;
+  /** Called as the paper opens in place, for whatever covers the reader. */
+  onOpen?: () => void;
+}
 
 interface MessageMarkdownProps {
   text: string;
   verifiedPaperIds: ReadonlySet<string>;
+  paperLink: PaperLink;
 }
 
 const ARXIV_ID_PATTERN = /\b(\d{4}\.\d{4,5})(v\d+)?\b/g;
@@ -22,32 +34,31 @@ function linkifyVerifiedCitations(text: string, verifiedPaperIds: ReadonlySet<st
   );
 }
 
-const CitationOrInertLink: Components["a"] = ({ href, children }) => {
-  if (href?.startsWith(CITATION_SCHEME)) {
-    const paperId = href.slice(CITATION_SCHEME.length);
-    return (
-      <a
-        href={arxivAbsUrl(paperId)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="border-machine-accent/40 bg-machine-accent/10 text-machine-accent hover:bg-machine-accent/20 inline-block rounded border px-1 font-mono text-[11px] leading-normal"
-      >
-        {children}
-      </a>
-    );
-  }
-  // Any other link the answer text happens to contain (e.g. a URL quoted
-  // from untrusted, fenced corpus content, §5/§6) renders as plain text —
-  // no outbound link askRAG didn't construct itself.
-  return <span>{children}</span>;
-};
+function CitationChip({
+  paperId,
+  paperLink: { href, newTab, onOpen },
+  children,
+}: {
+  paperId: string;
+  paperLink: PaperLink;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href(paperId)}
+      {...(newTab ? { target: "_blank", rel: "noopener noreferrer" } : { onClick: onOpen })}
+      className="border-machine-accent/40 bg-machine-accent/10 text-machine-accent hover:bg-machine-accent/20 inline-block rounded border px-1 font-mono text-[11px] leading-normal"
+    >
+      {children}
+    </Link>
+  );
+}
 
 /** Block styles for the tags an answer uses. Preflight strips paragraph
  * margins and list bullets, so without these a multi-paragraph answer ran
  * together as one block and a list lost its markers. Styling only: each
  * override renders the same allow-listed tag react-markdown would. */
 const BLOCKS: Components = {
-  a: CitationOrInertLink,
   // An image is a request to whatever host the answer names, with whatever the
   // answer put in the address. Its words are kept; nothing is fetched.
   img: ({ alt }) => <span>{alt}</span>,
@@ -82,14 +93,34 @@ function citationUrlTransform(url: string, verifiedPaperIds: ReadonlySet<string>
  * holds by construction: there is no code path in this component capable of
  * turning a string into a DOM element other than react-markdown's own
  * allow-listed tag renderers below. */
-export function MessageMarkdown({ text, verifiedPaperIds }: MessageMarkdownProps) {
+export function MessageMarkdown({ text, verifiedPaperIds, paperLink }: MessageMarkdownProps) {
+  // Memoized: a new `a` each render is a new component type, and React would
+  // replace every link in the answer with each word that arrives.
+  const components = useMemo<Components>(
+    () => ({
+      ...BLOCKS,
+      a: ({ href, children }) =>
+        href?.startsWith(CITATION_SCHEME) ? (
+          <CitationChip paperId={href.slice(CITATION_SCHEME.length)} paperLink={paperLink}>
+            {children}
+          </CitationChip>
+        ) : (
+          // Any other link the answer text happens to contain (e.g. a URL
+          // quoted from untrusted, fenced corpus content, §5/§6) renders as
+          // plain text: no link askRAG didn't construct itself.
+          <span>{children}</span>
+        ),
+    }),
+    [paperLink],
+  );
+
   return (
     <div className="text-machine-text text-[14px] leading-relaxed">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
         urlTransform={(url) => citationUrlTransform(url, verifiedPaperIds)}
-        components={BLOCKS}
+        components={components}
       >
         {linkifyVerifiedCitations(text, verifiedPaperIds)}
       </ReactMarkdown>

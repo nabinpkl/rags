@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect, useMemo } from "react";
 
 import { ChatPanel } from "@/components/agent-panel/chat-panel";
 import { CatalogView } from "@/components/catalog/catalog-view";
@@ -82,6 +82,15 @@ function Demo() {
     [params],
   );
 
+  // A paper in an answer opens where a card's does, and the passages the answer
+  // drew on are beside it (paper-split-view.tsx). Below `lg:` the chat is a
+  // sheet over the reader, so opening a paper puts the sheet away.
+  const closeOverlay = useUiShellStore((state) => state.closeOverlay);
+  const paperLink = useMemo(
+    () => ({ href: readerHref, onOpen: closeOverlay }),
+    [readerHref, closeOverlay],
+  );
+
   return (
     <CatalogView
       view="demo"
@@ -105,7 +114,7 @@ function Demo() {
           onClose={agentPanel.close}
           className="w-full sm:w-[420px] lg:h-full lg:w-[420px] lg:shrink-0"
         >
-          <ChatPanel paperCount={paperCount} onClose={agentPanel.close} />
+          <ChatPanel paperCount={paperCount} paperLink={paperLink} onClose={agentPanel.close} />
         </DrawerPanel>
         )
       }

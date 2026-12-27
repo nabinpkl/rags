@@ -3658,3 +3658,36 @@ for one click per visit).
 **Revisit trigger:** readers closing the panel before they ask anything.
 
 Spec updated: no.
+
+## 2026-12-27 — a paper named in an answer opens in our reader, beside what the agent read (D9, §6c)
+
+**Context:** the reader has had a cited-excerpts pane since #29, filled from the
+session's citations, and nothing led to it: the links in an answer went to
+arxiv.org in a new tab. The pane also showed what the index holds rather than
+what a person reads. Of 65,401 passages, 73% open on a raw markdown heading and
+40% carry stray underscores, the title-and-abstract entry was labelled
+`__paper__`, and it usually sat above a passage saying the same thing.
+
+**Decision:** `ChatPanel` takes a `paperLink`, as the lists take a `readerHref`.
+On the RAG demo a paper opens in place, with the list's filter kept and one step
+back to it; below 1024px the chat sheet is put away so the paper can be seen. On
+the Citations page, which has no reader that knows the chat, it opens the demo's
+reader in a new tab, because going there would end the conversation.
+
+`api/excerpt_text.py` takes the marks out of a passage and never a word. The pane
+sits beside the PDF from 672px of reader width (it was 768px, which a 1440px
+window with the chat open just misses). Narrower, it is under the PDF, open to
+start with and at most 22% of the window high.
+
+**Alternatives rejected:** cleaning the text at ingest (the marks help search and
+the model, and it means re-embedding everything); jumping to the first cited
+page on opening (each passage already has its own page button, and a reader
+landing on page 7 has lost the title).
+
+**Consequence:** reading a paper from an answer is one request to arxiv.org from
+the reader's browser, as from a list. A paper the agent only opened with
+`read_paper` still has no passages to show (#27).
+
+**Revisit trigger:** `read_paper` recording which passages it returned.
+
+Spec updated: §6c (clarification), §4c tree.

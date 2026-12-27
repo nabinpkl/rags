@@ -15,7 +15,7 @@ function sectionAnchorId(chunkId: string): string {
 
 /** §6c row 4/D-1: renders ONLY the chunks the paired `GET /api/papers/{id}
  * ?chunks=` call returned — already word-capped and count-capped
- * SERVER-SIDE (routes_explorer.py's `_cited_excerpts`, the sole route
+ * SERVER-SIDE (routes_paper_detail.py's `_cited_excerpts`, the sole route
  * `chunks.text` reaches the wire through). This component adds no
  * additional text, fetches nothing itself, and never lets a reader browse
  * beyond the cited set — there is no sequential-excerpt/full-text path here
@@ -56,13 +56,14 @@ export function CitedExcerptsPane({
     >
       {/* Docked only: stacked, the disclosure button above this pane already
           names it (paper-split-view.tsx). */}
-      <h3 className="text-muted hidden font-mono text-[10.5px] font-semibold tracking-[0.12em] uppercase @3xl:block">
+      <h3 className="text-muted hidden font-mono text-[10.5px] font-semibold tracking-[0.12em] uppercase @2xl:block">
         Cited excerpts
       </h3>
 
-      {/* One section has nowhere to jump to. */}
+      {/* One section has nowhere to jump to, and stacked, the row would take
+          the height of a passage to index three of them. */}
       {sections.length > 1 && (
-        <nav aria-label="Sections" className="flex flex-wrap gap-1.5">
+        <nav aria-label="Sections" className="hidden flex-wrap gap-1.5 @2xl:flex">
           {sections.map((section) => (
             <button
               key={section}
@@ -103,7 +104,7 @@ export function CitedExcerptsPane({
       </ol>
 
       {excerptsTruncated && (
-        <p className="text-muted text-[11px]">More was quoted than one answer shows.</p>
+        <p className="text-muted text-[11px]">The agent found more passages in this paper than are shown here.</p>
       )}
     </aside>
   );

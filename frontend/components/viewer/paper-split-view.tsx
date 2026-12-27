@@ -33,11 +33,12 @@ export function PaperSplitView() {
   // arXiv's to serve either way. `isError` now means neither record
   // exists, which is the only case with nothing to render.
   const { data, isPending, isError } = useViewerPaper(paper, chunkIds);
-  // Stacked layout only (the region narrower than `@3xl`): the pane is a
-  // bottom disclosure there, collapsed by default so the PDF — the reading
-  // surface (D9) — keeps the screen. Side by side, it is the docked right
-  // column and this flag does nothing.
-  const [excerptsOpen, setExcerptsOpen] = useState(false);
+  // Stacked layout only (the region narrower than `@2xl`): the pane is a
+  // bottom disclosure there. Open to start with, because there are excerpts
+  // only for a paper the agent just drew on, and they are why the reader came;
+  // capped low, so the PDF (the reading surface, D9) keeps most of the screen.
+  // Side by side, it is the docked right column and this flag does nothing.
+  const [excerptsOpen, setExcerptsOpen] = useState(true);
 
   if (!paper) return null;
 
@@ -46,10 +47,9 @@ export function PaperSplitView() {
 
   return (
     // `@container`: the PDF|excerpts split keys on THIS region's width
-    // (`@3xl:` = 768px of it), not the viewport's — with the agent panel
-    // docked, a 1040px window leaves the viewer 620px, and a viewport
-    // breakpoint gave the reading surface 300px beside a 320px pane of
-    // "no excerpts yet".
+    // (`@2xl:` = 672px of it), not the viewport's. With the rail and the agent
+    // docked, a 1440px window leaves the viewer 756px: a 260px pane fits
+    // beside the PDF there, and widens once the region can spare it.
     <div className="@container bg-paper flex h-full min-w-0 flex-col">
       <div className="border-line bg-panel flex flex-col gap-1 border-b px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2.5">
@@ -125,12 +125,11 @@ export function PaperSplitView() {
           overflow-auto region is what scrolls. */}
       {/* No excerpts, no pane: the PDF takes the whole region. Most papers
           have none, and with the agent off none ever do. Narrower than
-          `@3xl` the pane is a second ROW collapsed to its header, because a
-          50/50 split on a phone gives the reading surface half a screen. */}
+          `@2xl` the pane is a second ROW that folds to its header. */}
       <div
         className={cn(
           "grid h-full min-h-0 flex-1 grid-cols-1",
-          excerpts.length > 0 && "grid-rows-[1fr_auto] @3xl:grid-cols-[1fr_320px] @3xl:grid-rows-1",
+          excerpts.length > 0 && "grid-rows-[1fr_auto] @2xl:grid-cols-[1fr_260px] @2xl:grid-rows-1 @4xl:grid-cols-[1fr_320px]",
         )}
       >
         {isPending ? (
@@ -152,12 +151,12 @@ export function PaperSplitView() {
             its section jump-links, and a second copy would make
             getElementById pick whichever rendered first. */}
         {excerpts.length > 0 && (
-          <section className="border-line bg-panel flex min-h-0 flex-col border-t @3xl:border-t-0 @3xl:border-l">
+          <section className="border-line bg-panel flex min-h-0 flex-col border-t @2xl:border-t-0 @2xl:border-l">
             <button
               type="button"
               onClick={() => setExcerptsOpen((open) => !open)}
               aria-expanded={excerptsOpen}
-              className="text-muted hover:text-ink flex h-11 shrink-0 items-center gap-2 px-3.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] uppercase @3xl:hidden"
+              className="text-muted hover:text-ink flex h-11 shrink-0 items-center gap-2 px-3.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] uppercase @2xl:hidden"
             >
               Cited excerpts
               <span className="bg-teal-soft text-teal-ink rounded px-1.5 py-0.5 text-[10.5px]">
@@ -173,8 +172,8 @@ export function PaperSplitView() {
                 // the cap, so the pane's own `h-full` has no definite parent to
                 // resolve against and its overflow would never trigger. Docked,
                 // the row has a real height and the pane scrolls itself.
-                "min-h-0 flex-1 overflow-y-auto @3xl:block @3xl:max-h-none @3xl:overflow-visible",
-                excerptsOpen ? "max-h-[45vh]" : "hidden @3xl:block",
+                "min-h-0 flex-1 overflow-y-auto @2xl:block @2xl:max-h-none @2xl:overflow-visible",
+                excerptsOpen ? "max-h-[22vh]" : "hidden @2xl:block",
               )}
             >
               <CitedExcerptsPane

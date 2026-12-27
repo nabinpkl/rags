@@ -75,11 +75,11 @@ describe("CitedExcerptsPane", () => {
     const { rerender } = render(
       <CitedExcerptsPane excerpts={EXCERPTS} excerptsTruncated={true} onJumpToPage={vi.fn()} />,
     );
-    expect(screen.getByText(/more was quoted/i)).toBeInTheDocument();
+    expect(screen.getByText(/found more passages/i)).toBeInTheDocument();
 
     rerender(
       <CitedExcerptsPane excerpts={EXCERPTS} excerptsTruncated={false} onJumpToPage={vi.fn()} />,
     );
-    expect(screen.queryByText(/more was quoted/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/found more passages/i)).not.toBeInTheDocument();
   });
 });

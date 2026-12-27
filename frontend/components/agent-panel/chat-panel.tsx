@@ -7,7 +7,7 @@ import { useAgentSessionStore } from "@/stores/agent-session-store";
 import { cn } from "@/lib/utils";
 import { ToolTimeline } from "@/components/agent-panel/tool-timeline";
 import { CostBadge } from "@/components/agent-panel/cost-badge";
-import { MessageMarkdown } from "@/components/agent-panel/message-markdown";
+import { MessageMarkdown, type PaperLink } from "@/components/agent-panel/message-markdown";
 import { TurnNotice } from "@/components/agent-panel/turn-notice";
 
 // First-run starters. They FILL the composer rather than submit it: a turn
@@ -20,6 +20,13 @@ const SUGGESTED_QUESTIONS = [
   "Which papers propose new decoding methods, and how do they compare?",
   "Summarize recent work on multilingual instruction tuning",
 ] as const;
+
+/** For a page without a reader that knows this chat: the demo's, in a tab of
+ * its own, since going there from here would end the conversation. */
+const DEMO_READER: PaperLink = {
+  href: (arxivId) => `/demo?paper=${encodeURIComponent(arxivId)}`,
+  newTab: true,
+};
 
 export interface ChatScope {
   /** The landing-page claim this conversation is about. Sent to the server,
@@ -43,12 +50,16 @@ export interface ChatScope {
 export function ChatPanel({
   scope,
   paperCount,
+  paperLink = DEMO_READER,
   onClose,
 }: {
   scope?: ChatScope;
   /** Unscoped, the agent reads the indexed set. Its size, when known, goes
    * in the boundary line so the reader sees how far the answers can reach. */
   paperCount?: number;
+  /** Where the papers in an answer open. Omitted on a page with no reader of
+   * its own that knows this chat. */
+  paperLink?: PaperLink;
   /** Where the panel can be put away (the RAG demo). Omitted where it is
    * part of the page, like the landing page's ask surface, and then there is
    * no close control to press. */
@@ -206,7 +217,11 @@ export function ChatPanel({
                     </p>
                   )}
                   {turn.answer.length > 0 && (
-                    <MessageMarkdown text={turn.answer} verifiedPaperIds={verifiedPaperIds} />
+                    <MessageMarkdown
+                      text={turn.answer}
+                      verifiedPaperIds={verifiedPaperIds}
+                      paperLink={paperLink}
+                    />
                   )}
                   {turn.answer.length > 0 && turn.retrieved === false && (
                     <p className="text-machine-muted text-[12px]">
