@@ -52,9 +52,11 @@ fetch-ids *ARGS:
 mirror-status *ARGS:
     @just --justfile {{collector}} {{ARGS}} mirror-status
 
+# ty reads the paper map's code too, so it needs that group's packages (umap):
+# without the flag it passes only where `just paper-map` has already run.
 # Backend gate before any handoff: lint, format, types (ty), fast tests
 backend-check:
-    cd backend && uv run ruff check . && uv run ruff format --check . && uv run ty check && uv run pytest -q
+    cd backend && uv run ruff check . && uv run ruff format --check . && uv run --group map ty check && uv run pytest -q
 
 # Evals gate: the golden set's schema, sampler and drafter tests, plus the
 # integrity of the committed set against corpus.db (skipped without it).
