@@ -25,9 +25,13 @@ _NAME = "askrag"
 _STREAM = "default"
 _ALERTS_PATH = "/api/v2/default/alerts"
 
+# Slack's default is to push only mentions and direct messages to a phone. It
+# still holds everything back outside the reader's own notification hours.
+_NOTIFY = "<!channel> "
+
 # `rows` in the message are the log lines' own fixed sentences. A visitor's
 # question is never in one, so none is ever sent to the webhook.
-_MESSAGE = '{"text": "askRAG: {alert_description}\\n{rows}"}'
+_MESSAGE = '{"text": "' + _NOTIFY + 'askRAG: {alert_description}\\n{rows}"}'
 
 # name -> what it means, and the log lines that mean it. Only columns every log
 # line has: naming one that no line has had yet is refused.
@@ -129,7 +133,9 @@ def provision(viewer: Viewer, webhook: str) -> None:
 def say_hello(webhook: str) -> None:
     """Straight to the webhook: the viewer's own test message is in a shape
     Slack refuses."""
-    body = json.dumps({"text": "askRAG: alerts are set up. This is a test."}).encode()
+    body = json.dumps(
+        {"text": f"{_NOTIFY}askRAG: alerts are set up. This is a test."}
+    ).encode()
     request = urllib.request.Request(
         webhook, body, {"content-type": "application/json"}
     )
