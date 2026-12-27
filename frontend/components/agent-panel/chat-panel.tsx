@@ -64,6 +64,7 @@ export function ChatPanel({
   const setQuestion = useAgentSessionStore((state) => state.setDraft);
   const inputRef = useRef<HTMLInputElement>(null);
   const startersLabelId = useId();
+  const disclaimerId = useId();
   const newSession = useAgentSessionStore((state) => state.newSession);
   const status = useAgentSessionStore((state) => state.status);
   const mode = useAgentSessionStore((state) => state.mode);
@@ -122,10 +123,9 @@ export function ChatPanel({
       <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 py-4">
         {turns.length === 0 && (
           // One composed block, centred in the column so the panel has no
-          // dead middle: what the agent is, what to know before typing, and
-          // what to try. The starters are plain rows rather than boxed
-          // buttons, so the block reads as one object and not as a stack of
-          // cards.
+          // dead middle: what the agent is, and what to try. The starters
+          // are plain rows rather than boxed buttons, so the block reads as
+          // one object and not as a stack of cards.
           <div className="my-auto flex flex-col py-6">
             <span
               className="bg-machine-2 border-machine-line text-machine-text grid size-14 place-items-center rounded-2xl border"
@@ -141,9 +141,6 @@ export function ChatPanel({
                 Answers come from {scope.label}.
               </p>
             )}
-            <p className="text-machine-muted mt-2 text-[14px] leading-relaxed text-pretty">
-              AI can make mistakes. Do not enter personal details.
-            </p>
             <p id={startersLabelId} className="text-machine-muted mt-7 text-[13px] font-medium">
               Try asking
             </p>
@@ -231,7 +228,7 @@ export function ChatPanel({
         // The sheet reaches the bottom edge of the screen, so the composer
         // pads past the iOS home indicator; docked, the footer already sits
         // below it and the inset is 0 anyway.
-        className="border-machine-line flex gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:pb-3"
+        className="border-machine-line flex flex-wrap gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:pb-3"
       >
         <input
           ref={inputRef}
@@ -239,6 +236,7 @@ export function ChatPanel({
           onChange={(event) => setQuestion(event.target.value)}
           disabled={busy}
           aria-label="Question for the agent"
+          aria-describedby={disclaimerId}
           placeholder="Ask about these papers…"
           className="bg-machine-2 border-machine-line text-machine-text placeholder:text-machine-muted min-w-0 flex-1 rounded border px-2.5 py-2.5 text-[16px] disabled:opacity-60 lg:py-2 lg:text-sm"
         />
@@ -249,6 +247,14 @@ export function ChatPanel({
         >
           Ask
         </button>
+        {/* Here rather than on the first screen, so it is still in view
+            beside an answer. */}
+        <p
+          id={disclaimerId}
+          className="text-machine-muted basis-full text-center text-[12px] leading-normal text-pretty"
+        >
+          AI can make mistakes. Do not enter personal details.
+        </p>
       </form>
     </div>
   );

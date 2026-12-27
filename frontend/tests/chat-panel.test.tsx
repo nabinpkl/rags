@@ -124,22 +124,32 @@ describe("ChatPanel paper links", () => {
   });
 });
 
-describe("ChatPanel before the first question", () => {
+describe("ChatPanel disclaimer", () => {
   const disclaimer = "AI can make mistakes. Do not enter personal details.";
 
-  it("shows the disclaimer", () => {
+  it("stays with the question box, before and after an answer", () => {
     render(<ChatPanel />);
-    expect(screen.getByText(disclaimer)).toBeInTheDocument();
-  });
+    const box = screen.getByRole("textbox", { name: /question for the agent/i });
+    expect(box).toHaveAccessibleDescription(disclaimer);
 
-  it("names the papers a scoped chat answers from, above the disclaimer", () => {
+    act(() => {
+      const { startTurn, applyEvent } = useAgentSessionStore.getState();
+      startTurn("what is attention?");
+      applyEvent({ type: "text", text: "Attention weighs tokens by relevance." });
+    });
+    expect(screen.getByText("Attention weighs tokens by relevance.")).toBeInTheDocument();
+    expect(box).toHaveAccessibleDescription(disclaimer);
+  });
+});
+
+describe("ChatPanel about one paper's citations", () => {
+  it("names the papers its answers come from", () => {
     render(
       <ChatPanel
         scope={{ foundationId: "1706.03762", label: "the papers that cite it", starters: [] }}
       />,
     );
-    const scopeLine = screen.getByText(/Answers come from the papers that cite it/);
-    expect(scopeLine.nextElementSibling).toHaveTextContent(disclaimer);
+    expect(screen.getByText("Answers come from the papers that cite it.")).toBeInTheDocument();
   });
 });
 

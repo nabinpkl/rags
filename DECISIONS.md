@@ -3700,8 +3700,9 @@ the agent reads and, below the examples, that questions and answers are saved,
 in what form and who processes them. The owner wants neither: cost and storage
 are internal details, and the text was long for a first screen.
 
-**Decision:** one line under the panel's title, "AI can make mistakes. Do not
-enter personal details." The cost badge is gone, and so is the `cost` event:
+**Decision:** one line under the question box, "AI can make mistakes. Do not
+enter personal details.", where it is still in view beside an answer; the first
+screen has no other notice. The cost badge is gone, and so is the `cost` event:
 with the badge removed nothing read it, and it would still have put the figure
 in every visitor's network log. Cost stays in `traces.db`, where the budgets
 read it, and in the question's trace. `just defence --live` reads its spend from
