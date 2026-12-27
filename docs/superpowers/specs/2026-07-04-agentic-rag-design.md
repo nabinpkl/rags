@@ -1944,8 +1944,12 @@ and license pages. These are adopted constraints, not optional:
     priority): moot since D18 — no code path requests anything from
     export.arxiv.org, so there is nothing left to pace. (Historical note: the
     legacy API/OAI allowance was ≤ 1 request per 3 s single-connection.)
-8. **Courtesy:** arXiv asks to be told when products launch — do that at
-   deploy (milestone 6 checklist).
+8. **Telling arXiv about the project is optional, not a launch condition**
+   (corrected 2026-12-27, owner directive; this item used to say arXiv asks
+   to be told when products launch). The API Terms of Use say nothing about
+   launches. The API basics page (info.arxiv.org/help/api/basics.html) only
+   invites people who use the API to describe their project on its mailing
+   list, and askRAG does not call the API (D18).
 
 ## 6c. Content display posture (what users may see of paper text)
 
