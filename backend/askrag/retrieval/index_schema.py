@@ -25,6 +25,12 @@ CHUNKS = "rag_chunks"
 CHUNKS_FTS = "rag_chunks_fts"
 FACETS = "rag_facets"
 
+# Section names a document does not give itself: the title-and-abstract entry,
+# and text before the first heading. Here because what writes them (ingest) is
+# far too heavy for what reads them (the API) to import.
+PAPER_SECTION = "__paper__"
+PREAMBLE_SECTION = "__preamble__"
+
 REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
     DOCUMENTS: ("doc_id", "title", "day", "version"),
     CHUNKS: (

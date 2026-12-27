@@ -176,7 +176,7 @@ def test_cited_excerpt_text_capped_at_quote_max_words(tmp_path, corpus_db):
         resp = tc.get("/api/papers/2401.00001", params={"chunks": "2401.00001#0"})
     text = resp.json()["excerpts"][0]["text"]
     assert len(text.split()) == 50
-    assert text == " ".join(f"word{i}" for i in range(1, 51))
+    assert text == "…" + " ".join(f"word{i}" for i in range(1, 51)) + "…"
 
 
 def test_cited_excerpts_not_truncated_when_within_cap(tmp_path, corpus_db):
@@ -197,6 +197,40 @@ def test_cited_excerpts_only_return_chunks_belonging_to_the_requested_paper(tmp_
         resp = tc.get("/api/papers/2401.00001", params={"chunks": "2401.00001#0,2401.00002#0"})
     ids = [e["chunk_id"] for e in resp.json()["excerpts"]]
     assert ids == ["2401.00001#0"]
+
+
+def _paper_with_an_abstract(tmp_path):
+    path = tmp_path / "corpus.db"
+    one = "2401.00001"
+    _write_corpus_db(
+        path,
+        [paper(one, title="Attention is enough", year=2024, category="cs.CL")],
+        [
+            ChunkRow(f"{one}#0", one, "__paper__", 1, 1, "Attention is enough\n\nWe show it.", 7),
+            ChunkRow(f"{one}#1", one, "Method", 2, 2, "## **2 Method** \n\nWe _train_ it.", 5),
+            ChunkRow(f"{one}#2", one, "Figure", 3, 3, "![](x.png)", 1),
+        ],
+    )
+    return make_app(settings=make_settings(tmp_path, path))
+
+
+def _excerpts(app, chunks):
+    with TestClient(app) as tc:
+        return tc.get("/api/papers/2401.00001", params={"chunks": chunks}).json()["excerpts"]
+
+
+def test_passages_come_before_the_abstract_they_usually_repeat(tmp_path):
+    shown = _excerpts(_paper_with_an_abstract(tmp_path), "2401.00001#0,2401.00001#1")
+    assert [(e["section"], e["text"]) for e in shown] == [("Method", "We train it.")]
+
+
+def test_the_abstract_stands_in_when_it_is_all_the_search_found(tmp_path):
+    shown = _excerpts(_paper_with_an_abstract(tmp_path), "2401.00001#0")
+    assert [(e["section"], e["text"]) for e in shown] == [("Abstract", "We show it.")]
+
+
+def test_a_passage_with_no_words_is_not_quoted(tmp_path):
+    assert _excerpts(_paper_with_an_abstract(tmp_path), "2401.00001#2") == []
 
 
 # --- indexed-corpus scoping (D16, issue #73): a chunk-less paper is -------

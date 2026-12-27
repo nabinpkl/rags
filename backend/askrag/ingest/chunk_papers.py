@@ -50,13 +50,9 @@ import tiktoken
 from askrag import telemetry
 from askrag.config import Settings, get_settings
 from askrag.ingest.extract_pdfs import _HEADING_RE
+from askrag.retrieval.index_schema import PAPER_SECTION, PREAMBLE_SECTION
 
 _log = logging.getLogger("askrag.ingest.chunk_papers")
-
-# Sentinel section labels (protocol facts, not tunables): the paper-level
-# chunk and a heading-free document's preamble both need a stable name.
-PAPER_SECTION = "__paper__"
-PREAMBLE_SECTION = "__preamble__"
 
 
 @dataclass(frozen=True)

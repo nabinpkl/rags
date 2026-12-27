@@ -9,6 +9,8 @@ read.
 Every test here describes a way paper text could leak, not a formatting preference.
 """
 
+import sqlite3
+
 import pytest
 
 from askrag.api import answer_guard
@@ -325,15 +327,33 @@ def test_only_one_api_path_reads_chunk_text_and_it_is_capped():
 
 
 def test_the_excerpt_endpoint_caps_every_row_it_returns():
-    """The one egress path applies both §6c row 4 limits, not just one."""
-    import pathlib
+    """The one egress path applies both §6c row 4 limits, whatever the passages
+    look like: asked for all of a paper, it gives three short quotes."""
+    from askrag.api.routes_paper_detail import _cited_excerpts
 
-    source = (
-        pathlib.Path(__file__).resolve().parents[1] / "askrag" / "api" / "routes_paper_detail.py"
-    ).read_text()
+    long = " ".join(f"word{i}" for i in range(300))
+    stored = [
+        long,
+        f"## **1 Intro** \n\n{long}",
+        "|" + "|".join(long.split()) + "|",
+        f"## A\n\n{long.replace(' ', ' _x_ ')}",
+        long.replace(" ", "<br>"),
+        f"Title\n\n{long}",
+    ]
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE chunks (chunk_id, paper_id, section, page_start, page_end, text)")
+    sections = ["1", "2", "3", "4", "5", "__paper__"]
+    for n, (section, text) in enumerate(zip(sections, stored, strict=True)):
+        conn.execute("INSERT INTO chunks VALUES (?, 'p', ?, 1, 1, ?)", (f"p#{n}", section, text))
 
-    assert '_cap_words(r["text"], settings.quote_max_words)' in source
-    assert "settings.max_quotes_per_paper" in source
+    everything = [f"p#{n}" for n in range(len(stored))]
+    shown, more = _cited_excerpts(conn, "p", everything, SETTINGS)
+    assert len(shown) == SETTINGS.max_quotes_per_paper
+    assert more
+    for one in everything:  # and each of them on its own
+        for quote in _cited_excerpts(conn, "p", [one], SETTINGS)[0]:
+            assert 0 < len(quote.text.split()) <= SETTINGS.quote_max_words
 
 
 def test_fetch_sources_output_never_reaches_a_response_model():

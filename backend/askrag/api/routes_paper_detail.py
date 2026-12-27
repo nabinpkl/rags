@@ -22,7 +22,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from askrag import db
+from askrag.api import excerpt_text
 from askrag.config import Settings, get_settings
+from askrag.retrieval.index_schema import PAPER_SECTION
 
 router = APIRouter()
 
@@ -45,7 +47,7 @@ class CitedExcerpt(BaseModel):
     section: str
     page_start: int
     page_end: int
-    text: str  # word-capped (§6c row 4) — see _cited_excerpts
+    text: str  # word-capped, markup removed (§6c row 4) — see _cited_excerpts
 
 
 class PaperDetailResponse(BaseModel):
@@ -66,37 +68,49 @@ class PaperDetailResponse(BaseModel):
     excerpts_truncated: bool  # more requested chunk_ids existed than the cap allowed
 
 
-def _cap_words(text: str, max_words: int) -> str:
-    return " ".join(text.split()[:max_words])
-
-
 def _cited_excerpts(
     conn: sqlite3.Connection, paper_id: str, requested_ids: list[str], settings: Settings
 ) -> tuple[list[CitedExcerpt], bool]:
     """§6c row 4 enforced HERE and ONLY here (D-1, issue #27): at most
     `max_quotes_per_paper` chunks, each capped to `quote_max_words` words.
-    This is the sole route through which `chunks.text` reaches the wire."""
-    capped_ids = requested_ids[: settings.max_quotes_per_paper]
-    truncated = len(requested_ids) > settings.max_quotes_per_paper
-    if not capped_ids:
-        return [], truncated
-    placeholders = ",".join("?" * len(capped_ids))
+    This is the sole route through which `chunks.text` reaches the wire.
+
+    The paper-level entry (title and abstract, no place in the PDF of its own)
+    is quoted only when the search found nothing else: next to a passage from
+    the paper's own abstract it says the same thing twice."""
+    marks = ",".join("?" * len(requested_ids))
+    sections = dict(
+        conn.execute(
+            f"SELECT chunk_id, section FROM chunks WHERE paper_id = ? AND chunk_id IN ({marks})",
+            [paper_id, *requested_ids],
+        ).fetchall()
+    )
+    found = [chunk_id for chunk_id in dict.fromkeys(requested_ids) if chunk_id in sections]
+    passages = [chunk_id for chunk_id in found if sections[chunk_id] != PAPER_SECTION]
+    candidates = passages or found
+    chosen = candidates[: settings.max_quotes_per_paper]
+    placeholders = ",".join("?" * len(chosen))
     rows = conn.execute(
         f"SELECT chunk_id, section, page_start, page_end, text FROM chunks "
-        f"WHERE paper_id = ? AND chunk_id IN ({placeholders}) ORDER BY page_start",
-        [paper_id, *capped_ids],
+        f"WHERE paper_id = ? AND chunk_id IN ({placeholders}) ORDER BY page_start, chunk_id",
+        [paper_id, *chosen],
     ).fetchall()
-    excerpts = [
-        CitedExcerpt(
-            chunk_id=r["chunk_id"],
-            section=r["section"],
-            page_start=r["page_start"],
-            page_end=r["page_end"],
-            text=_cap_words(r["text"], settings.quote_max_words),
+    excerpts = []
+    for r in rows:
+        text = excerpt_text.excerpt(
+            r["text"], section=r["section"], max_words=settings.quote_max_words
         )
-        for r in rows
-    ]
-    return excerpts, truncated
+        if text:
+            excerpts.append(
+                CitedExcerpt(
+                    chunk_id=r["chunk_id"],
+                    section=excerpt_text.shown_section(r["section"]),
+                    page_start=r["page_start"],
+                    page_end=r["page_end"],
+                    text=text,
+                )
+            )
+    return excerpts, len(candidates) > settings.max_quotes_per_paper
 
 
 @router.get("/api/papers/{paper_id}", response_model=PaperDetailResponse)

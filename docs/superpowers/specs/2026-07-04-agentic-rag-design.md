@@ -1747,7 +1747,8 @@ rags/
 │   │   │   ├── context_window.py    # eviction/summarization of stale tool results; keeps loop under token ceiling
 │   │   │   ├── budgets.py           # D11 layered caps: per-message, per-session, per-IP, global daily; reads/writes traces.db
 │   │   │   ├── prompts.py           # system prompt + the untrusted-content fence for tool results (§6)
-│   │   │   └── replay.py            # streams a showcase=1 trace back through the same SSE vocabulary
+│   │   │   ├── replay.py            # streams a showcase=1 trace back through the same SSE vocabulary
+│   │   │   └── excerpt_text.py      # a stored passage as the reader's pane shows it: words, no markdown (§6c row 4)
 │   │   ├── tools/
 │   │   │   ├── registry.py          # tool JSON schemas sent to the model + name→handler dispatch table
 │   │   │   ├── search_corpus.py     # tool: hybrid retrieval with filters → chunks + provenance
@@ -2071,6 +2072,12 @@ tool's closed schema accepts them, tool errors only as one fixed sentence.
 Replayed showcase runs pass the same boundary, because `traces.db` holds the
 model's words from before it. `askrag/api/turn_guard.py` applies this;
 `answer_guard.py` keeps the two rules.
+
+**Clarification (2026-12-27, DECISIONS.md):** the cited-excerpts pane shows a
+passage's words without the markdown it is indexed with
+(`askrag/api/excerpt_text.py`), and the 50-word cap counts what is left. A cut is
+marked with "…". The title-and-abstract entry is quoted only when a search found
+nothing else in the paper.
 
 **Clarification (2026-07-06, DECISIONS.md; issue #58):** row 1 and row 4 are
 two different enforcement points, not one. `read_paper` (row 1) is the
