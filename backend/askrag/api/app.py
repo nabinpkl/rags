@@ -7,6 +7,7 @@ The `routes_*.py` routers mount here. `routes_admin.py`
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from anyio import CapacityLimiter
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -31,7 +32,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # factories (D4, askrag/db.py). The session store is the one
     # process-lifetime object this app owns (D13: single process, no Redis).
     app.state.session_store = SessionStore(settings=settings)
-    app.state.turn_slots = TurnSlots(settings.chat_max_concurrent_turns)
+    app.state.turn_slots = TurnSlots(
+        settings.chat_max_concurrent_turns,
+        per_visitor=settings.chat_max_concurrent_turns_per_visitor,
+    )
+    app.state.thumbnail_renders = CapacityLimiter(settings.thumbnail_max_concurrent_renders)
     try:
         yield
     finally:

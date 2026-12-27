@@ -533,7 +533,7 @@
         "/api/thumb/{arxiv_id}": {
             "get": {
                 "summary": "Get Thumbnail",
-                "description": "One paper's card image, rendering it if this is the first request.",
+                "description": "One paper's card image, rendering it if this is the first request.\n\nAsync so that a card waiting its turn to render waits on the event loop\nand not in a worker thread: the other routes share those, and a burst of\nnew cards would hold every one.",
                 "operationId": "get_thumbnail_api_thumb__arxiv_id__get",
                 "parameters": [
                     {

@@ -635,6 +635,13 @@ since the question is published with the answer. The session limit is the one
 refusal with a way on, so it carries `"code": "session_limit"` and the panel
 offers a new session there, keeping the question.
 
+**Amendment (2026-12-27, shares of what is shared).** A visitor holds at most
+`chat_max_concurrent_turns_per_visitor` of the live turn slots, keyed like the
+per-IP budget, and is told that a question from their network is still being
+answered. Uncached card images (D19) render at most
+`thumbnail_max_concurrent_renders` at a time; the rest of a page waits its turn
+and a long queue is a 503. Both hold without the edge rate limit.
+
 **Revisit when.** Real traffic regularly exhausts the cap (a good problem:
 raise it, or add opt-in BYO-key for power users). Abuse defeats the edge
 rate limit → a bot challenge everywhere.

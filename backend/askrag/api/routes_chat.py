@@ -149,7 +149,8 @@ async def _stream_live_turn(
     # runs its finally, and a slot taken outside it would leak for good. The
     # route's `full` check is the fast refusal; this is the atomic one that
     # catches requests racing past it.
-    if not slots.try_acquire():
+    visitor = traces.hash_ip(ip, settings=settings)
+    if not slots.try_acquire(visitor):
         yield {"data": json.dumps(sse_events.serialize(sse_events.unanswered_event("busy")))}
         return
     try:
@@ -169,7 +170,7 @@ async def _stream_live_turn(
         # Reached only after the worker thread has finished (see the
         # task-group note in _run_live_turn), so a disconnected turn keeps its
         # slot for as long as it is still spending.
-        slots.release()
+        slots.release(visitor)
 
 
 async def _run_live_turn(
@@ -370,6 +371,16 @@ async def post_chat(
                 "X-AskRAG-Question": quote(run.question),
                 "X-AskRAG-Session-Id": session_id,
             },
+        )
+
+    if slots.at_limit(traces.hash_ip(ip, settings=settings)):
+        # Said of the network, not of "your question": the key is an address,
+        # and two people behind one router share it.
+        return _refusal(
+            429,
+            "A question from your network is still being answered. Try again when it finishes.",
+            session_id=session_id,
+            retry_after=10,
         )
 
     if slots.full:

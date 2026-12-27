@@ -3536,3 +3536,30 @@ questions are marked (`just showcase` says so).
 **Revisit trigger:** visitors who want a new session before the limit.
 
 Spec updated: D11 (amendment 2026-12-27, replays and the session limit).
+
+## 2026-12-27 — one visitor cannot use up what the site shares (D11, D19)
+
+**Context:** the four live turn slots went to whoever asked first, so one
+address with four sessions could hold all of them. Card images are the other
+shared cost: about 63,000 of the PDFs held have no image yet, each first
+request parses one, and the edge rate limit covers `/thumbs/*` but not
+`/api/thumb/`, which renders the same thing.
+
+**Decision:** `TurnSlots` counts per visitor, one slot each, keyed by the
+budget's salted address hash; a second question gets a 429 that says one from
+that network is still being answered. Renders go through one process-wide
+limiter, two at a time. Waiting requests wait on the event loop, not in the
+worker threads the other routes share, and past 60 waiting the answer is a 503.
+
+**Alternatives rejected:** keying slots by session (sessions are free to mint);
+blocking `/api/thumb/` at the proxy (the cap still has to hold for `/thumbs/`);
+rendering every card ahead of time (hours of work and more disk than is free).
+
+**Consequence:** two people behind one router ask in turn. A retry after a
+dropped connection is refused until the first turn ends, since that turn is
+still spending.
+
+**Revisit trigger:** visitors refused with free slots to spare, or new pages of
+cards that fill in visibly slowly.
+
+Spec updated: D11 (amendment 2026-12-27, shares of what is shared).

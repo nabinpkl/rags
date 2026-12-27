@@ -1,12 +1,19 @@
 """routes_thumbnails: the card image, rendered on the first request for it."""
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
 import pymupdf
 import pytest
+from anyio import CapacityLimiter
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from askrag.api import routes_thumbnails
 from askrag.config import Settings, get_settings
+from askrag.ingest import render_thumbnails
 
 
 def _pdf(path, *, figure=False):
@@ -33,6 +40,7 @@ def client(tmp_path):
     app = FastAPI()
     app.include_router(routes_thumbnails.router)
     app.dependency_overrides[get_settings] = lambda: settings
+    app.state.thumbnail_renders = CapacityLimiter(settings.thumbnail_max_concurrent_renders)
     return TestClient(app)
 
 
@@ -98,3 +106,54 @@ def test_only_something_shaped_like_an_arxiv_id_becomes_a_path(client, path):
     """The id becomes a filename in the PDF tree and the cache, so the shape
     is whitelisted before it is used rather than escaped after."""
     assert client.get(f"/api/thumb/{path}").status_code in (404, 422)
+
+
+def _held(tmp_path, n):
+    ids = [f"2608.1{i:04d}" for i in range(n)]
+    for arxiv_id in ids:
+        _pdf(tmp_path / "pdfs" / "2026" / "08" / f"{arxiv_id}.pdf")
+    return ids
+
+
+def test_a_burst_of_uncached_cards_renders_a_few_at_a_time(client, tmp_path, monkeypatch):
+    """Rendering is the one thing a visitor can make this box do for free, so
+    how much of it runs at once is ours to decide, not the caller's. A page of
+    new cards still all arrive: they wait their turn."""
+    running, peak, lock = 0, 0, threading.Lock()
+    real = render_thumbnails.render_one
+
+    def counted(*args):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.02)
+        try:
+            return real(*args)
+        finally:
+            with lock:
+                running -= 1
+
+    monkeypatch.setattr(render_thumbnails, "render_one", counted)
+    ids = _held(tmp_path, 12)
+    with client, ThreadPoolExecutor(12) as pool:
+        codes = [r.status_code for r in pool.map(lambda i: client.get(f"/api/thumb/{i}"), ids)]
+    assert codes == [200] * 12
+    assert peak == 2
+
+
+def test_past_a_full_queue_a_new_render_is_refused_and_a_cached_one_is_not(
+    client, tmp_path, monkeypatch
+):
+    ids = _held(tmp_path, 3)
+    assert client.get(f"/api/thumb/{ids[0]}").status_code == 200
+
+    client.app.state.thumbnail_renders = SimpleNamespace(
+        statistics=lambda: SimpleNamespace(tasks_waiting=60)
+    )
+    refused = client.get(f"/api/thumb/{ids[1]}")
+    assert refused.status_code == 503
+    assert refused.headers["retry-after"]
+    assert client.get(f"/api/thumb/{ids[0]}").status_code == 200
+    # An id we hold nothing for is answered without queueing at all.
+    assert client.get("/api/thumb/2608.99999").status_code == 404

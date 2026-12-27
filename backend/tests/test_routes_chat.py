@@ -101,7 +101,10 @@ def make_app(*, settings, client) -> FastAPI:
     app = FastAPI()
     app.include_router(routes_chat.router)
     app.state.session_store = SessionStore(settings=settings)
-    app.state.turn_slots = TurnSlots(settings.chat_max_concurrent_turns)
+    app.state.turn_slots = TurnSlots(
+        settings.chat_max_concurrent_turns,
+        per_visitor=settings.chat_max_concurrent_turns_per_visitor,
+    )
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[routes_chat.get_model_client] = lambda: client
     return app
@@ -701,11 +704,31 @@ def test_when_every_turn_slot_is_taken_the_route_answers_503(tmp_path):
     settings = make_settings(tmp_path, chat_max_concurrent_turns=1)
     app = make_app(settings=settings, client=ScriptedModelClient([]))
     with TestClient(app) as tc:
-        assert app.state.turn_slots.try_acquire()
+        assert app.state.turn_slots.try_acquire("someone else")
         resp = tc.post("/api/chat", json={"question": "hi"})
     assert resp.status_code == 503
     assert resp.headers["retry-after"]
     assert resp.json()["reason"]
+
+
+def test_a_visitor_with_a_turn_running_is_refused_while_others_are_served(tmp_path, monkeypatch):
+    # Four sessions from one address used to take all four slots and shut
+    # everyone else out for as long as they kept asking.
+    monkeypatch.setattr(routes_chat, "client_ip", lambda peer, xff, trusted: xff or peer)
+    settings = make_settings(tmp_path)
+    app = make_app(settings=settings, client=ScriptedModelClient([text_response("a")]))
+    with TestClient(app) as tc:
+        assert app.state.turn_slots.try_acquire(traces.hash_ip("100.71.2.3", settings=settings))
+        refused = tc.post(
+            "/api/chat",
+            json={"question": "hi", "session_id": "another"},
+            headers={"X-Forwarded-For": "100.71.2.3"},
+        )
+        assert refused.status_code == 429
+        assert refused.headers["retry-after"]
+        assert "still being answered" in refused.json()["reason"]
+        assert "code" not in refused.json()  # a new session would not help
+        assert _ask(tc, "100.80.4.5").status_code == 200
 
 
 def test_a_finished_turn_gives_its_slot_back(tmp_path, monkeypatch):
@@ -735,11 +758,11 @@ def test_a_turn_racing_past_the_full_check_ends_with_an_error_event(tmp_path):
     # The route saw a free slot; another turn took it before this one's
     # stream started. The generator's own acquire is the one that holds.
     settings = make_settings(tmp_path, chat_max_concurrent_turns=1)
-    slots = TurnSlots(1)
+    slots = TurnSlots(1, per_visitor=1)
     events = []
 
     async def drain():
-        assert slots.try_acquire()
+        assert slots.try_acquire("the other visitor")
         async for payload in routes_chat._stream_live_turn(
             history=SessionHistory(messages=[]),
             question="hi",

@@ -21,7 +21,9 @@ per render — see AGENTS.md's hard constraints.
 import logging
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+import anyio.to_thread
+from anyio import CapacityLimiter
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from askrag.config import Settings, get_settings
 from askrag.ingest import render_thumbnails
@@ -41,23 +43,50 @@ ARXIV_ID = re.compile(r"^[0-9]{4}\.[0-9]{4,5}$")
 CACHE_CONTROL = "public, max-age=604800, immutable"
 
 
+def get_renders(request: Request) -> CapacityLimiter:
+    """Process-wide, on `app.state` beside the turn slots (D13)."""
+    return request.app.state.thumbnail_renders
+
+
 @router.get(
     "/api/thumb/{arxiv_id}",
     responses={200: {"content": {"image/jpeg": {}}}},
     response_class=Response,
 )
-def get_thumbnail(arxiv_id: str, settings: Settings = Depends(get_settings)) -> Response:
-    """One paper's card image, rendering it if this is the first request."""
+async def get_thumbnail(
+    arxiv_id: str,
+    settings: Settings = Depends(get_settings),
+    renders: CapacityLimiter = Depends(get_renders),
+) -> Response:
+    """One paper's card image, rendering it if this is the first request.
+
+    Async so that a card waiting its turn to render waits on the event loop
+    and not in a worker thread: the other routes share those, and a burst of
+    new cards would hold every one.
+    """
     arxiv_id = arxiv_id.removesuffix(".jpg")
     if not ARXIV_ID.match(arxiv_id):
         raise HTTPException(status_code=422, detail="not an arxiv id")
-    try:
+    cached = render_thumbnails.thumb_path(settings.thumbs_dir, arxiv_id).exists()
+    if not cached:
+        if not render_thumbnails.pdf_path(settings.pdfs_dir, arxiv_id).exists():
+            raise HTTPException(status_code=404, detail="no pdf held for this paper")
+        if renders.statistics().tasks_waiting >= settings.thumbnail_max_waiting_renders:
+            raise HTTPException(
+                status_code=503, detail="too many cards are rendering", headers={"Retry-After": "5"}
+            )
+
+    def image() -> bytes | None:
         path = render_thumbnails.thumbnail_for(
             arxiv_id,
             pdfs_dir=settings.pdfs_dir,
             thumbs_dir=settings.thumbs_dir,
             settings=settings,
         )
+        return None if path is None else path.read_bytes()
+
+    try:
+        content = await anyio.to_thread.run_sync(image, limiter=None if cached else renders)
     except Exception as error:
         # A PDF that will not open is a fact about that paper, not a server
         # fault: the card falls back to its category glyph on a 404, and one
@@ -69,10 +98,10 @@ def get_thumbnail(arxiv_id: str, settings: Settings = Depends(get_settings)) -> 
         # paper, and without this line they are indistinguishable from outside.
         _log.warning("thumbnail failed for %s: %s: %s", arxiv_id, type(error).__name__, error)
         raise HTTPException(status_code=404, detail="cannot render this paper") from error
-    if path is None:
+    if content is None:  # the PDF went between the check above and the render
         raise HTTPException(status_code=404, detail="no pdf held for this paper")
     return Response(
-        content=path.read_bytes(),
+        content=content,
         media_type="image/jpeg",
         headers={"Cache-Control": CACHE_CONTROL},
     )

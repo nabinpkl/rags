@@ -203,6 +203,14 @@ class Settings(BaseSettings):
     # (D19), so this number is a compliance setting.
     thumbnail_width: int = 320
     thumbnail_quality: int = 72
+    # An uncached card costs a PDF parse and a render, on request, for free, so
+    # how many run at once is capped here and not left to the edge, which does
+    # not see every path to it. The rest wait: a page is 30 cards and one takes
+    # about an eighth of a second, so two at a time fill a new page in about
+    # two seconds. Past two pages' worth of waiting the answer is a 503 and the
+    # card shows its category glyph.
+    thumbnail_max_concurrent_renders: int = 2
+    thumbnail_max_waiting_renders: int = 60
     # How far into a paper to look for a figure. Past the first few pages a
     # picture is a result plot rather than the one that says what the paper
     # is, and every page scanned is a page parsed for every paper.
@@ -416,6 +424,10 @@ class Settings(BaseSettings):
     # this many turns' cost), and it keeps chat off the worker threads every
     # sync route shares (anyio's default pool is 40).
     chat_max_concurrent_turns: int = 4
+    # Of those, how many one visitor may hold (keyed like the per-IP budget).
+    # One is all the panel ever asks for; a second is a script, or a retry of
+    # a turn whose connection dropped and which is still spending.
+    chat_max_concurrent_turns_per_visitor: int = 1
     # A question is what a person types; the user message is never evicted,
     # so its length is paid again on every model call of the turn.
     chat_question_max_chars: int = 2000

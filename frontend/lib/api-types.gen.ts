@@ -190,6 +190,10 @@ export interface paths {
         /**
          * Get Thumbnail
          * @description One paper's card image, rendering it if this is the first request.
+         *
+         *     Async so that a card waiting its turn to render waits on the event loop
+         *     and not in a worker thread: the other routes share those, and a burst of
+         *     new cards would hold every one.
          */
         get: operations["get_thumbnail_api_thumb__arxiv_id__get"];
         put?: never;
