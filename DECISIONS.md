@@ -3484,3 +3484,30 @@ a call's, so it cannot say.
 in `config.py`.
 
 Spec updated: D3 (amendment 2026-12-27).
+
+## 2026-12-27 — dependency advisories cleared; orjson's three accepted until a release fixes them
+
+**Context:** GitHub listed 85 open alerts, three critical. `pnpm audit` and
+`pip-audit` over the locks agreed on the fixable ones. Two of the criticals
+(`vite`, `cross-spawn`) are development tools that never reach the static
+export. The third is `orjson`, an out-of-bounds write in its serializer
+(GHSA-x24x-6cph-g679), present in every release up to 3.13.0, the newest.
+
+**Decision:** take patched releases inside the versions already in use: `next`
+16.4.6, `vitest` 4.1.12, `transformers` 5.25.1, `filelock` 4.3.0, `oauthlib`
+4.0.1, OpenTelemetry 1.45.3, and the transitive JavaScript packages through
+the lockfile, with no overrides. Nothing taken was less than 14 days old.
+`transformers` 5.25 requires `huggingface-hub` 2; the local reranker returns
+the same scores to five decimals on both. `orjson` stays: only `chromadb`
+depends on it, and only its HTTP server and HTTP clients use it. askRAG opens
+Chroma embedded and returns no `ORJSONResponse`, so no input reaches it.
+`chromadb`'s own server advisories stay accepted as on 2026-10-23.
+
+**Alternatives rejected:** `next` 16.5 (a minor release with nothing here
+that needs it); dropping `orjson` from the lock with an override (chromadb
+declares it, and the import would fail the day that code path is used).
+
+**Revisit trigger:** an `orjson` release above 3.13.0, a `chromadb` release,
+or any use of a Chroma server, a Chroma HTTP client or `ORJSONResponse`.
+
+Spec updated: no.
