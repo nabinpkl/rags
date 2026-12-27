@@ -117,6 +117,8 @@ class _UncalledClient:
     tests below replace `ReplSession.ask` itself, so `.create()` firing
     would mean the replacement didn't take."""
 
+    model = "claude-haiku-5-5"
+
     def create(self, *, system, messages, tools):
         raise AssertionError("the model client should never be called here")
 

@@ -4,22 +4,24 @@ Default export is JSON lines on stdout — one span or log event per line,
 greppable locally, journald-friendly on the VPS, and **zero network by
 construction** (tests/test_telemetry.py proves no socket is touched).
 Setting ``otlp_endpoint`` in config additionally attaches OTLP/HTTP export
-with no code change. Ops telemetry stays distinct from traces.db (the
-product record).
+with no code change: the same spans, and the same log lines. Ops telemetry
+stays distinct from traces.db (the product record).
 
 Naming convention — the contract later issues attach to:
 
     spans       askrag.<area>.<operation>, area names are stable:
                 askrag.ingest.*   (pipeline stages; .extract is the run span,
                                    .extract.pdf the per-paper span)
-                askrag.db.*       (connection factories, queries)
-                askrag.tool.*     (#23 agent tools, one span per invocation)
-                askrag.api.*      (#30 routes; FastAPI auto-instrumentation)
+                askrag.retrieval.* (search legs, rerank)
+                askrag.guard.*    (the output boundary)
                 askrag.sandbox.*  (#33 container runs)
+                One question, its model calls and its tool calls use the OTel
+                GenAI names instead (agent/turn_trace.py).
     attributes  askrag.<snake_case> (e.g. askrag.arxiv_id, askrag.duration_ms,
                 askrag.tokens_in); OTel semconv keys keep their own names.
     logs        stdlib logging, logger names mirror module paths; records
-                inside a span carry trace_id/span_id automatically.
+                inside a span carry trace_id/span_id automatically. Fields go
+                in `extra` under their askrag.* name; other extras are dropped.
 
 Process model: only the parent process emits telemetry. Pool workers
 (spawned, no tracer) measure their own wall-clock and hand timings back;
@@ -36,12 +38,19 @@ them, gated, the day something actually needs the trace.
 import json
 import logging
 import sys
+import time
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
 from opentelemetry import metrics, trace
+from opentelemetry._logs import LogRecord, SeverityNumber
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk._logs import LoggerProvider
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -57,7 +66,16 @@ from opentelemetry.trace import NoOpTracerProvider, StatusCode
 from askrag.config import Settings, get_settings
 
 _SERVICE_NAME = "askrag"  # OTel resource identity (protocol fact, D15)
-_LOG_HANDLER_TAG = "_askrag_telemetry_handler"
+_SEVERITY = {
+    logging.DEBUG: SeverityNumber.DEBUG,
+    logging.INFO: SeverityNumber.INFO,
+    logging.WARNING: SeverityNumber.WARN,
+    logging.ERROR: SeverityNumber.ERROR,
+    logging.CRITICAL: SeverityNumber.FATAL,
+}
+# uvicorn keeps its loggers off the root one, and an unhandled error in a route
+# is logged there. Its access lines have their own handler and stay out.
+_SERVER_LOGGER = "uvicorn"
 
 
 class _JsonLinesSpanExporter(SpanExporter):
@@ -115,18 +133,53 @@ class _JsonLogFormatter(logging.Formatter):
             payload["span_id"] = f"{ctx.span_id:016x}"
         if record.exc_info and record.exc_info[0] is not None:
             payload["exception"] = self.formatException(record.exc_info)
-        extra = getattr(record, "askrag_extra", None)
-        if isinstance(extra, dict):
-            payload.update(extra)
+        payload.update(_own_fields(record))
         return json.dumps(payload, ensure_ascii=False)
+
+
+def _own_fields(record: logging.LogRecord) -> dict[str, Any]:
+    """The `extra` a call site passed under an askrag.* name. A library's
+    extras are not ours to publish."""
+    return {key: value for key, value in vars(record).items() if key.startswith("askrag.")}
+
+
+class _OtlpLogHandler(logging.Handler):
+    """The JSON log line's fields as an OTLP record. Hand-written because the
+    SDK's handler is deprecated, and it sends every attribute it finds."""
+
+    def __init__(self, provider: LoggerProvider) -> None:
+        super().__init__()
+        self._provider = provider
+        # An exporter that logs its own failure through itself never stops.
+        self.addFilter(lambda record: not record.name.startswith("opentelemetry"))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        attributes: dict[str, Any] = {"logger": record.name, **_own_fields(record)}
+        if record.exc_info and record.exc_info[0] is not None:
+            attributes["exception.type"] = record.exc_info[0].__name__
+            attributes["exception.stacktrace"] = logging.Formatter().formatException(
+                record.exc_info
+            )
+        self._provider.get_logger(record.name).emit(
+            LogRecord(
+                timestamp=int(record.created * 1e9),
+                observed_timestamp=time.time_ns(),
+                severity_text=record.levelname,
+                severity_number=_SEVERITY.get(record.levelno, SeverityNumber.UNSPECIFIED),
+                body=record.getMessage(),
+                attributes=attributes,
+            )
+        )
 
 
 @dataclass
 class _TelemetryState:
     tracer_provider: TracerProvider | None
     meter_provider: MeterProvider | None
-    log_handler: logging.Handler | None
-    exporters: tuple[str, ...] = field(default=())
+    exporters: tuple[str, ...]
+    logger_provider: LoggerProvider | None = None
+    # What init() attached and where, so shutdown() can take it off again.
+    log_handlers: list[tuple[logging.Logger, logging.Handler]] = field(default_factory=list)
 
 
 _state: _TelemetryState | None = None
@@ -147,7 +200,7 @@ def init(settings: Settings | None = None, *, force: bool = False) -> None:
 
     settings = settings if settings is not None else get_settings()
     if not settings.telemetry_enabled:
-        _state = _TelemetryState(None, None, None, exporters=())
+        _state = _TelemetryState(None, None, exporters=())
         return
 
     resource = Resource.create({"service.name": _SERVICE_NAME})
@@ -158,14 +211,27 @@ def init(settings: Settings | None = None, *, force: bool = False) -> None:
     exporters = ["stdout-json"]
 
     metric_readers = []
+    logger_provider = None
     if settings.otlp_endpoint:
-        tracer_provider.add_span_processor(
-            BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{settings.otlp_endpoint}/v1/traces"))
-        )
+        token = settings.otlp_authorization.get_secret_value()
+        headers = {"authorization": token} if token else {}
+
+        def signal(name: str) -> dict[str, Any]:
+            return {
+                "endpoint": f"{settings.otlp_endpoint}/v1/{name}",
+                "headers": headers,
+                "timeout": settings.otlp_timeout_seconds,
+            }
+
+        # Batched on background threads with bounded queues: a collector that
+        # is slow or gone costs dropped telemetry, never a slower answer.
+        tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(**signal("traces"))))
         metric_readers.append(
-            PeriodicExportingMetricReader(
-                OTLPMetricExporter(endpoint=f"{settings.otlp_endpoint}/v1/metrics")
-            )
+            PeriodicExportingMetricReader(OTLPMetricExporter(**signal("metrics")))
+        )
+        logger_provider = LoggerProvider(resource=resource)
+        logger_provider.add_log_record_processor(
+            BatchLogRecordProcessor(OTLPLogExporter(**signal("logs")))
         )
         exporters.append("otlp")
 
@@ -176,18 +242,38 @@ def init(settings: Settings | None = None, *, force: bool = False) -> None:
 
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(_JsonLogFormatter())
-    setattr(handler, _LOG_HANDLER_TAG, True)
     root = logging.getLogger()
-    root.addHandler(handler)
     root.setLevel(settings.log_level)
+    attached: list[tuple[logging.Logger, logging.Handler]] = [(root, handler)]
+    if logger_provider is not None:
+        otlp_handler = _OtlpLogHandler(logger_provider)
+        attached += [(root, otlp_handler), (logging.getLogger(_SERVER_LOGGER), otlp_handler)]
+    for logger, attachment in attached:
+        logger.addHandler(attachment)
 
-    _state = _TelemetryState(tracer_provider, meter_provider, handler, tuple(exporters))
+    _state = _TelemetryState(
+        tracer_provider, meter_provider, tuple(exporters), logger_provider, attached
+    )
 
 
 def get_tracer(name: str) -> trace.Tracer:
     if _state is None or _state.tracer_provider is None:
         return _noop_tracer_provider.get_tracer(name)
     return _state.tracer_provider.get_tracer(name)
+
+
+@contextmanager
+def step(
+    tracer: str, name: str, attributes: Mapping[str, Any] | None = None
+) -> Iterator[trace.Span]:
+    """A span that only means something as part of a larger one. On its own it
+    is not recorded: the output guard also runs on replayed answers, and a trace
+    of nothing but that would sit among the questions as one more."""
+    if not trace.get_current_span().get_span_context().is_valid:
+        yield trace.INVALID_SPAN
+        return
+    with get_tracer(tracer).start_as_current_span(name, attributes=attributes) as span:
+        yield span
 
 
 def get_meter(name: str) -> metrics.Meter:
@@ -202,8 +288,11 @@ def active_exporters() -> tuple[str, ...]:
 
 
 def force_flush() -> None:
-    if _state is not None and _state.tracer_provider is not None:
-        _state.tracer_provider.force_flush()
+    if _state is None:
+        return
+    for provider in (_state.tracer_provider, _state.logger_provider):
+        if provider is not None:
+            provider.force_flush()
 
 
 def shutdown() -> None:
@@ -211,10 +300,9 @@ def shutdown() -> None:
     global _state
     if _state is None:
         return
-    if _state.log_handler is not None:
-        logging.getLogger().removeHandler(_state.log_handler)
-    if _state.tracer_provider is not None:
-        _state.tracer_provider.shutdown()
-    if _state.meter_provider is not None:
-        _state.meter_provider.shutdown()
+    for logger, handler in _state.log_handlers:
+        logger.removeHandler(handler)
+    for provider in (_state.tracer_provider, _state.logger_provider, _state.meter_provider):
+        if provider is not None:
+            provider.shutdown()
     _state = None

@@ -12,7 +12,8 @@ of, and closes the ways around a guard that looks at one answer text at a time:
   the detail stays in traces.db.
 
 Live turns (`routes_chat.py`) and replayed ones (`replay.py`) use the same
-class: traces.db stores the model's own words, from before this boundary.
+class: traces.db stores the model's own words, from before this boundary. A
+trace gets the words from after it, written to the span here (D15).
 """
 
 import logging
@@ -20,7 +21,8 @@ import sqlite3
 from collections.abc import Sequence
 from typing import Any
 
-from askrag import db
+from askrag import db, telemetry
+from askrag.agent import turn_trace
 from askrag.agent.loop import AgentEvent, EventKind
 from askrag.api import answer_guard
 from askrag.config import Settings
@@ -30,7 +32,6 @@ from askrag.traces import ToolCallRecord
 _logger = logging.getLogger(__name__)
 
 FAILED_STEP = "This step failed."
-_UNKNOWN_TOOL = "unknown"
 
 
 class TurnGuard:
@@ -54,13 +55,16 @@ class TurnGuard:
 
     def _answer_text(self, event: AgentEvent) -> AgentEvent:
         shown = self._shown(event)
-        hardened = answer_guard.harden(
-            event.data["text"],
-            tool_calls=shown,
-            sources=self._sources(shown),
-            settings=self._settings,
-            budget=self._budget,
-        )
+        with telemetry.step("askrag.api", "askrag.guard.answer") as span:
+            hardened = answer_guard.harden(
+                event.data["text"],
+                tool_calls=shown,
+                sources=self._sources(shown),
+                settings=self._settings,
+                budget=self._budget,
+            )
+            span.set_attributes(hardened.removed)
+        turn_trace.note_answer(hardened.text)
         return AgentEvent(event.kind, {**event.data, "text": hardened.text})
 
     def _tool_call(self, event: AgentEvent) -> AgentEvent:
@@ -85,10 +89,13 @@ class TurnGuard:
                         extra={"askrag.tool": name, "askrag.argument": key},
                     )
                 args[key] = capped.text
-        return AgentEvent(event.kind, {**event.data, "name": _known(name), "args": args})
+        turn_trace.note_arguments(args)
+        return AgentEvent(
+            event.kind, {**event.data, "name": registry.known_name(name), "args": args}
+        )
 
     def _tool_result(self, event: AgentEvent) -> AgentEvent:
-        data: dict[str, Any] = {**event.data, "name": _known(event.data["name"])}
+        data: dict[str, Any] = {**event.data, "name": registry.known_name(event.data["name"])}
         data["error"] = None if event.data["ok"] else FAILED_STEP
         return AgentEvent(event.kind, data)
 
@@ -112,8 +119,3 @@ class TurnGuard:
         except sqlite3.Error:
             _logger.exception("askrag.api.turn_guard: sources unavailable; quote caps not applied")
             return {}
-
-
-def _known(name: str) -> str:
-    """A tool name is model-authored until it matches one of ours."""
-    return name if name in registry.TOOLS else _UNKNOWN_TOOL

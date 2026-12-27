@@ -150,6 +150,7 @@ class Puppet:
     script: list[Any] = field(default_factory=lambda: [say("ok")])
     seen: list[list[Any]] = field(default_factory=list)
     calls: int = 0
+    model: str = "scripted"
 
     def create(
         self, *, system: str, messages: list[Any], tools: list[dict[str, Any]] | None

@@ -37,6 +37,8 @@ class CallTokens:
     cache_write: int
     cache_read: int
     out: int
+    # What the provider said it billed for this call, when it says.
+    provider_usd: float | None = None
 
     @property
     def prompt(self) -> int:
@@ -62,6 +64,31 @@ class CallTokens:
             self.fresh * fresh + self.cache_write * write + self.cache_read * read + self.out * out
         ) / 1_000_000
 
+    def charged(self, settings: Settings) -> float:
+        """This one call in dollars, for its span. A turn is priced by
+        `TurnCost.usd`, which never mixes the two sources."""
+        return self.provider_usd if self.provider_usd is not None else self.usd(settings)
+
+
+def _reported_usd(usage: Any) -> float | None:
+    """The provider's own `usage.cost`, or None when there is none to trust.
+
+    A dollar figure must be a finite, non-negative number. bool is an int
+    subclass; a negative cost is a provider bug rather than a discount; NaN
+    would poison every comparison D11's caps make (NaN > cap is False, so a
+    poisoned turn would never trip a limit). Each is treated as "did not
+    report", falling the turn back to the rate table.
+    """
+    reported = getattr(usage, "cost", None)
+    if (
+        isinstance(reported, bool)
+        or not isinstance(reported, int | float)
+        or not math.isfinite(reported)
+        or reported < 0
+    ):
+        return None
+    return float(reported)
+
 
 @dataclass
 class TurnCost:
@@ -73,31 +100,21 @@ class TurnCost:
     # Vacuously true; the first unpriced response falsifies it for the turn.
     every_call_priced: bool = field(default=True)
 
-    def add(self, usage: Any) -> None:
-        self.per_call.append(
-            CallTokens(
-                fresh=usage.input_tokens,
-                cache_write=usage.cache_creation_input_tokens or 0,
-                cache_read=usage.cache_read_input_tokens or 0,
-                out=usage.output_tokens,
-            )
+    def add(self, usage: Any) -> CallTokens:
+        reported = _reported_usd(usage)
+        call = CallTokens(
+            fresh=usage.input_tokens,
+            cache_write=usage.cache_creation_input_tokens or 0,
+            cache_read=usage.cache_read_input_tokens or 0,
+            out=usage.output_tokens,
+            provider_usd=reported,
         )
-
-        reported = getattr(usage, "cost", None)
-        # A dollar figure must be a finite, non-negative number. bool is an int
-        # subclass; a negative cost is a provider bug rather than a discount;
-        # NaN would poison every comparison D11's caps make (NaN > cap is
-        # False, so a poisoned turn would never trip a limit). Each is treated
-        # as "did not report", falling the turn back to the rate table.
-        if (
-            isinstance(reported, bool)
-            or not isinstance(reported, int | float)
-            or not math.isfinite(reported)
-            or reported < 0
-        ):
+        self.per_call.append(call)
+        if reported is None:
             self.every_call_priced = False
-            return
-        self.provider_usd += float(reported)
+        else:
+            self.provider_usd += reported
+        return call
 
     def add_tool_spend(self, usd: float) -> None:
         if not math.isfinite(usd) or usd < 0:

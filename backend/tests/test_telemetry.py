@@ -5,6 +5,8 @@ surface, so its test comes first."""
 import json
 import logging
 import socket
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 import pytest
@@ -99,7 +101,7 @@ def test_log_line_is_json_with_trace_correlation(capsys):
     logger = logging.getLogger("askrag.test")
     with telemetry.get_tracer("askrag.test").start_as_current_span("askrag.test.op") as span:
         span_ctx = span.get_span_context()
-        logger.info("inside span", extra={"askrag_extra": {"pdfs": 7}})
+        logger.info("inside span", extra={"askrag.pdfs": 7, "other": "x"})
     telemetry.force_flush()
     logs = [line for line in emitted_lines(capsys) if line["type"] == "log"]
     assert len(logs) == 1
@@ -109,7 +111,9 @@ def test_log_line_is_json_with_trace_correlation(capsys):
     assert record["logger"] == "askrag.test"
     assert record["trace_id"] == f"{span_ctx.trace_id:032x}"
     assert record["span_id"] == f"{span_ctx.span_id:016x}"
-    assert record["pdfs"] == 7
+    assert record["askrag.pdfs"] == 7
+    # Only our own fields: a library's extras are not ours to publish.
+    assert "other" not in record
 
 
 def test_log_line_outside_span_has_no_trace_id(capsys):
@@ -150,3 +154,88 @@ def test_telemetry_disabled_emits_nothing(capsys):
     telemetry.force_flush()
     assert telemetry.active_exporters() == ()
     assert [line for line in emitted_lines(capsys) if line["type"] == "span"] == []
+
+
+# --- OTLP: a collector gets the spans and the log lines ------------------------
+
+
+@pytest.fixture
+def collector():
+    """A local OTLP endpoint that keeps what it is sent."""
+    got: list[tuple[str, str | None, bytes]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["content-length"]))
+            got.append((self.path, self.headers["authorization"], body))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/api/default", got
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_collector_gets_spans_and_logs_with_the_token(collector, capsys):
+    endpoint, got = collector
+    telemetry.init(
+        make_settings(otlp_endpoint=endpoint, otlp_authorization="Basic abc"), force=True
+    )
+    with telemetry.get_tracer("askrag.test").start_as_current_span("askrag.test.op") as span:
+        trace_id = span.get_span_context().trace_id.to_bytes(16)
+        logging.getLogger("askrag.test").warning("a line", extra={"askrag.pdfs": 7})
+    telemetry.force_flush()
+    sent = {path: body for path, _, body in got}
+    assert set(sent) == {"/api/default/v1/traces", "/api/default/v1/logs"}
+    assert {auth for _, auth, _ in got} == {"Basic abc"}
+    logs = sent["/api/default/v1/logs"]
+    assert b"a line" in logs and b"askrag.pdfs" in logs and trace_id in logs
+
+
+def test_a_collector_gets_the_servers_own_errors_but_not_the_exporters(collector, capsys):
+    endpoint, got = collector
+    telemetry.init(make_settings(otlp_endpoint=endpoint), force=True)
+    # uvicorn keeps its loggers to itself, and an unhandled 500 is logged there.
+    monkey = logging.getLogger("uvicorn")
+    assert any(h.__class__.__name__ == "_OtlpLogHandler" for h in monkey.handlers)
+    logging.getLogger("uvicorn.error").error("Exception in ASGI application")
+    # An exporter that logs its own failure through itself never stops.
+    logging.getLogger("opentelemetry.exporter").error("could not send")
+    telemetry.force_flush()
+    sent = b"".join(body for _, _, body in got)
+    assert b"Exception in ASGI application" in sent
+    assert b"could not send" not in sent
+    telemetry.shutdown()
+    assert not any(h.__class__.__name__ == "_OtlpLogHandler" for h in monkey.handlers)
+
+
+def test_a_logged_exception_arrives_with_its_traceback(collector, capsys):
+    endpoint, got = collector
+    telemetry.init(make_settings(otlp_endpoint=endpoint), force=True)
+    try:
+        raise LookupError("no such paper")
+    except LookupError:
+        logging.getLogger("askrag.test").exception("it failed")
+    telemetry.force_flush()
+    sent = b"".join(body for _, _, body in got)
+    assert b"exception.type" in sent and b"LookupError" in sent
+    assert b"Traceback (most recent call last)" in sent
+
+
+# --- steps that mean nothing on their own --------------------------------------
+
+
+def test_a_step_is_recorded_only_as_part_of_something(capsys):
+    telemetry.init(make_settings(), force=True)
+    with telemetry.step("askrag.test", "askrag.test.step"):
+        pass
+    with telemetry.get_tracer("askrag.test").start_as_current_span("askrag.test.op"):
+        with telemetry.step("askrag.test", "askrag.test.step", {"askrag.n": 1}):
+            pass
+    names = [line["name"] for line in emitted_lines(capsys)]
+    assert names == ["askrag.test.step", "askrag.test.op"]

@@ -629,7 +629,7 @@ def run(
             f"estimate: {len(todo)} chunks to embed ({stats.already_embedded} already done, "
             f"{deferred} beyond --limit), ~{stats.estimated_tokens:,} tokens, "
             f"~${stats.estimated_usd:.2f} at ${usd_per_mtok}/Mtok",
-            extra={"askrag_extra": {"askrag.estimated_tokens": stats.estimated_tokens}},
+            extra={"askrag.estimated_tokens": stats.estimated_tokens},
         )
         return stats
 

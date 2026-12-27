@@ -1064,6 +1064,52 @@ JSON needs log rotation on the VPS (deploy issue's concern).
 **Revisit when.** p95 overhead attributable to telemetry exceeds ~5 ms, or
 debugging demands a live collector — set `otlp_endpoint` and attach one.
 
+**Amendment (2026-12-27, owner directive): one trace per question, read in
+OpenObserve.** `run_turn` opens the root span, and everything the question
+causes hangs under it:
+
+| Span | What it says |
+|---|---|
+| `invoke_agent askrag` | the question, why the turn ended, its cost, and the `run_id` that finds the full record in `traces.db` |
+| `chat <model>` | one model call: the question, the reply as shown, tokens by billing tier and dollars |
+| `execute_tool <name>` | one tool call: arguments as shown, the ids of the papers it found, or the class of its error |
+| `askrag.retrieval.*` | the search legs and the rerank, as before |
+| `askrag.guard.answer` | what the output boundary took out of a text |
+
+The first three use the OpenTelemetry GenAI names, which is what lets a viewer
+show tokens, cost and sessions without a dashboard of our own. Log lines carry
+the trace id and go out over OTLP beside the spans. A question refused before it
+starts is a log line that names the limit, and a replayed one names the run.
+
+*What may leave the process.* The text in a trace is the text the visitor's
+browser was sent: tool arguments and answers are written to the span by
+`turn_guard.py`, after §6c's caps, never by the loop. Paper text, tool results,
+tool error messages, the visitor's address or its hash, and keys are never
+attributes. An error is its class; the detail stays in `traces.db`.
+
+*The viewer.* OpenObserve, one container, off unless `deploy/.env` turns it on.
+The gateway has no route to it, it publishes on loopback only, and it keeps 30
+days. The API holds a token that can only write: with it, every read and every
+change is refused.
+Telemetry is never a dependency of the site: with the viewer down, spans are
+dropped and questions are answered.
+
+*Alerts.* Two, set by `just observe-alerts`: something failed, or the day's
+spending passed 80% or all of its cap. Each is one log line, and the message
+sent out is that line's own fixed sentence, never a visitor's words. The viewer
+runs on the host it watches, so a host that is down has to be noticed from
+elsewhere.
+
+*Why OpenObserve.* Measured on the deploy host with 156,000 spans and 48,000 log
+lines: OpenObserve used about 490 MB in one container, ClickStack 900 MB to 1 GB
+in four, and VictoriaTraces with VictoriaLogs and Grafana about 370 MB in four
+but with no view of an agent's tokens, cost or tools. Langfuse asks for 16 GB.
+Everything is sent as OTLP, so the choice is an address in a settings file.
+
+**Revisit when.** The viewer's memory passes its limit, telemetry has to outlive
+the host (a second box, or a hosted collector), or the GenAI names, still marked
+as in development, settle on different ones.
+
 ---
 
 ### D16. The API scopes to the indexed corpus; there is no `is_indexed` flag
@@ -1532,7 +1578,7 @@ implies. Anything not listed here is not in v1.
 | Piece | Choice | Role / note |
 |---|---|---|
 | Package/env | **uv** (`pyproject.toml`, locked) | repo-wide convention, collector included since #9; `uv run` in `just` recipes |
-| Telemetry | **opentelemetry-sdk** + otlp-http exporter + fastapi/httpx instrumentation (pinned) | ops signals from day one; JSON stdout default, OTLP env-gated (D15) |
+| Telemetry | **opentelemetry-sdk** + otlp-http exporter + fastapi/httpx instrumentation (pinned); **OpenObserve** as the viewer | ops signals from day one; JSON stdout default, OTLP env-gated (D15) |
 | API | **FastAPI** + uvicorn | routes, SSE via `sse-starlette`, OpenAPI schema doubles as the frontend's type source |
 | Validation | pydantic v2 | request/response + tool-argument schemas (the `drive_ui` enum lives here) |
 | LLM | `anthropic` SDK | Haiku 4.5, prompt caching, streaming (D3) |
@@ -1697,6 +1743,7 @@ rags/
 │   │   │   └── sse_events.py        # the SSE event vocabulary: thinking|tool_call|tool_result_summary|ui_action|text|cost|done — single source, mirrored by frontend lib/sse.ts
 │   │   ├── agent/
 │   │   │   ├── loop.py              # THE hand-built loop (D1/D2): messages, tool dispatch, step cap, stop conditions
+│   │   │   ├── turn_trace.py        # one trace per question: spans for the turn, model calls, tool calls (D15)
 │   │   │   ├── context_window.py    # eviction/summarization of stale tool results; keeps loop under token ceiling
 │   │   │   ├── budgets.py           # D11 layered caps: per-message, per-session, per-IP, global daily; reads/writes traces.db
 │   │   │   ├── prompts.py           # system prompt + the untrusted-content fence for tool results (§6)
@@ -1819,6 +1866,7 @@ rags/
 │   ├── Caddyfile                    # TLS, static frontend, /api reverse proxy (SSE flush), /admin basic-auth
 │   ├── .env.example                 # every secret/setting the box needs, documented, no values
 │   ├── README.md                    # deploy runbook (D13 amendment)
+│   ├── observe_alerts.py            # `just observe-alerts`: the viewer's two alerts (D15)
 │   └── backup-traces.sh             # copies traces.db out of its container, nightly (D13); the rest can be rebuilt
 └── e2e/
     └── demo-flow.spec.ts            # Playwright smoke: load explorer → ask agent → citation opens viewer (against deployed URL)

@@ -318,7 +318,7 @@ def run(
                         "skiplisted %s: %s",
                         pdf.stem,
                         exc,
-                        extra={"askrag_extra": {"askrag.arxiv_id": pdf.stem}},
+                        extra={"askrag.arxiv_id": pdf.stem},
                     )
                 else:
                     stats.extracted += 1

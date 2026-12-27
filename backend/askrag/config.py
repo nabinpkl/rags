@@ -416,6 +416,9 @@ class Settings(BaseSettings):
     session_message_cap: int = 15
     ip_daily_spend_cap_usd: float = 0.10
     global_daily_spend_cap_usd: float = 0.50  # trips into replay mode (D11)
+    # The log says so when the day's spend passes this share of that cap, so
+    # someone hears about it before visitors are switched to recorded answers.
+    spend_warning_fraction: float = Field(default=0.8, gt=0, lt=1)
     # Salt for the per-IP budget key (D11): raw IPs are NEVER stored — traces.py
     # persists salted SHA-256 only (privacy posture, §6). Set in prod .env so
     # hashes are not reversible via a public rainbow table; the empty default
@@ -452,6 +455,12 @@ class Settings(BaseSettings):
     # Empty => JSON lines on stdout only (zero network by construction);
     # set => OTLP HTTP export attaches in addition, no code change.
     otlp_endpoint: str = ""
+    # The Authorization header sent with it ("Basic ..."). Give it a token that
+    # can only write: a taken-over API must not be able to read the traces.
+    otlp_authorization: SecretStr = Field(default=SecretStr(""))
+    # How long one export keeps trying, on its own thread. It only ever delays
+    # a shutdown, once each for spans and logs, and `docker stop` allows 10 s.
+    otlp_timeout_seconds: float = Field(default=3.0, gt=0)
     log_level: str = "INFO"
 
     # --- query_metadata limits (§5; defaults until measured) ---------------

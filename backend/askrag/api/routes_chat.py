@@ -151,6 +151,7 @@ async def _stream_live_turn(
     # catches requests racing past it.
     visitor = traces.hash_ip(ip, settings=settings)
     if not slots.try_acquire(visitor):
+        _log_refusal("all_busy")
         yield {"data": json.dumps(sse_events.serialize(sse_events.unanswered_event("busy")))}
         return
     try:
@@ -234,9 +235,9 @@ async def _run_live_turn(
             )
         except BaseException as exc:  # noqa: BLE001 — any loop failure still closes
             # the stream with a terminal event; never leave it hanging or
-            # silently truncated. Logged here too (§ fail loud) — the SSE
-            # terminal event tells the client the turn died, not why.
-            _logger.error("askrag.api.chat: live turn failed", exc_info=exc)
+            # silently truncated. The event tells the client the turn died, not
+            # why; why is in the log, written inside the turn's own trace
+            # (turn_trace.question).
             outcome.error = exc
         finally:
             await send.aclose()
@@ -308,17 +309,25 @@ def _resolve_scope(foundation_id: str | None, settings: Settings) -> tuple[str, 
     return scope
 
 
+def _log_refusal(limit: str) -> None:
+    _logger.info("askrag.api.chat: refused a question", extra={"askrag.refusal": limit})
+
+
 def _refusal(
     status_code: int,
     reason: str,
     *,
+    limit: str,
     code: str | None = None,
     session_id: str | None = None,
     retry_after: int | None = None,
 ) -> JSONResponse:
     """A turn refused before it starts: a plain HTTP error, so the SSE
     vocabulary stays untouched. The panel prints `reason` as it is; `code`
-    names a refusal it can offer a way out of (budgets.BudgetDecision)."""
+    names a refusal it can offer a way out of (budgets.BudgetDecision).
+    `limit` says in the log which one turned the visitor away; no trace does,
+    because no turn began."""
+    _log_refusal(limit)
     headers = {}
     if session_id is not None:
         headers["X-AskRAG-Session-Id"] = session_id
@@ -339,7 +348,9 @@ async def post_chat(
 ) -> JSONResponse | EventSourceResponse:
     if len(body.question) > settings.chat_question_max_chars:
         return _refusal(
-            422, f"That question is over {settings.chat_question_max_chars} characters. Shorten it."
+            422,
+            f"That question is over {settings.chat_question_max_chars} characters. Shorten it.",
+            limit="question_too_long",
         )
     session_id = body.session_id or uuid4().hex
     ip = _client_ip(request, settings)
@@ -347,7 +358,13 @@ async def post_chat(
     decision = budgets.check(session_id, ip, settings=settings)
 
     if decision.verdict is budgets.Verdict.DENY:
-        return _refusal(429, decision.reason, code=decision.code, session_id=session_id)
+        return _refusal(
+            429,
+            decision.reason,
+            limit=decision.limit,
+            code=decision.code,
+            session_id=session_id,
+        )
 
     if decision.verdict is budgets.Verdict.REPLAY:
         pool = traces.get_showcase_traces(settings=settings)
@@ -355,8 +372,11 @@ async def post_chat(
             _logger.warning(
                 "askrag.api.chat: budget spent and no showcase run to replay (just showcase)"
             )
-            return _refusal(503, decision.reason, session_id=session_id)
+            return _refusal(503, decision.reason, limit=decision.limit, session_id=session_id)
         run = _choose_showcase(pool, session_id)
+        _logger.info(
+            "askrag.api.chat: replayed a recorded answer", extra={"askrag.run_id": run.run_id}
+        )
         return EventSourceResponse(
             _stream_replay(run, settings),
             headers={
@@ -379,6 +399,7 @@ async def post_chat(
         return _refusal(
             429,
             "A question from your network is still being answered. Try again when it finishes.",
+            limit="one_at_a_time",
             session_id=session_id,
             retry_after=10,
         )
@@ -389,6 +410,7 @@ async def post_chat(
         return _refusal(
             503,
             "The live demo is answering other questions. Try again shortly.",
+            limit="all_busy",
             session_id=session_id,
             retry_after=10,
         )

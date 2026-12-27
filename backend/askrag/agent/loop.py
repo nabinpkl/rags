@@ -19,6 +19,7 @@ from typing import Any, Protocol
 import anthropic
 
 from askrag import traces
+from askrag.agent import budgets, turn_trace
 from askrag.agent.context_window import evict_oldest
 from askrag.agent.pricing import TurnCost
 from askrag.agent.prompts import SYSTEM_PROMPT, fence
@@ -86,6 +87,9 @@ class ModelResponse(Protocol):
 
 
 class ModelClient(Protocol):
+    @property
+    def model(self) -> str: ...
+
     def create(
         self, *, system: str, messages: list[Any], tools: list[dict[str, Any]] | None
     ) -> ModelResponse: ...
@@ -211,13 +215,22 @@ def _dispatch_tool_calls(
             )
             continue
         name, args = block.name, block.input
-        emit(EventKind.TOOL_CALL, {"name": name, "args": args})
-        try:
-            result = registry.dispatch(name, args, scope=scope)
-        except Exception as exc:  # noqa: BLE001 — any tool/schema failure (unknown
-            # tool, bad args, a lookup-target that doesn't exist) becomes an
-            # is_error tool_result the model can react to, never a crashed turn.
-            error = str(exc)
+        result: registry.ToolResult | Exception
+        with turn_trace.tool_call(registry.known_name(name), block.id) as span:
+            # Inside the span: the output boundary writes the arguments it lets
+            # through onto it.
+            emit(EventKind.TOOL_CALL, {"name": name, "args": args})
+            try:
+                result = registry.dispatch(name, args, scope=scope)
+            except Exception as exc:  # noqa: BLE001 — any tool/schema failure (unknown
+                # tool, bad args, a lookup-target that doesn't exist) becomes an
+                # is_error tool_result the model can react to, never a crashed turn.
+                result = exc
+                turn_trace.failed(span, exc)
+            else:
+                turn_trace.tool_found(span, [c.paper_id for c in _citations_of(name, result)])
+        if isinstance(result, Exception):
+            error = str(result)
             # Fenced exactly like a success result (§6: the fence is total by
             # construction, not by auditing every tool's exception strings).
             # Today's raise sites only interpolate model-given args, never
@@ -296,8 +309,32 @@ def run_turn(
     """Run one user-message turn to completion: append the user message, call
     the model, dispatch any requested tools, repeat until the model stops on
     its own or a cap trips — then always leave the caller with a final answer
-    (a forced tools-off synthesis turn on a cap stop, D1/D2)."""
-    settings = settings if settings is not None else get_settings()
+    (a forced tools-off synthesis turn on a cap stop, D1/D2). The whole of it
+    is one trace (turn_trace.py)."""
+    with turn_trace.question(user_message, session_id=session_id):
+        return _answer(
+            messages,
+            user_message,
+            session_id=session_id,
+            ip=ip,
+            client=client,
+            settings=settings if settings is not None else get_settings(),
+            on_event=on_event,
+            scope=scope,
+        )
+
+
+def _answer(
+    messages: list[Any],
+    user_message: str,
+    *,
+    session_id: str,
+    ip: str,
+    client: ModelClient,
+    settings: Settings,
+    on_event: Callable[[AgentEvent], None],
+    scope: tuple[str, ...] | None,
+) -> TurnResult:
     started = time.monotonic()
 
     # Trimmed here, where a question starts, and not as it ends: what is worth
@@ -323,35 +360,51 @@ def run_turn(
         # `translate` never reads it, so it never reaches the wire.
         on_event(AgentEvent(kind, {**data, "tool_calls": tuple(tool_records)}))
 
-    def record(answer_text: str) -> str:
-        return traces.record_run(
+    def call_model(tools: list[dict[str, Any]] | None) -> tuple[ModelResponse, str | None]:
+        with turn_trace.model_call(
+            client.model, question=user_message, session_id=session_id
+        ) as span:
+            response = client.create(system=SYSTEM_PROMPT, messages=messages, tools=tools)
+            call = cost.add(response.usage)
+            turn_trace.model_answered(
+                span, call, usd=call.charged(settings), stop_reason=response.stop_reason
+            )
+            text = _text_of(response)
+            if text:
+                # Inside the span, like a tool's arguments: the output boundary
+                # writes the text it lets through onto it.
+                emit(EventKind.TEXT, {"text": text})
+        return response, text
+
+    def record(answer_text: str, ended: str) -> str:
+        usd = cost.usd(settings)
+        run_id = traces.record_run(
             session_id=session_id,
             ip=ip,
             question=user_message,
             answer_text=answer_text,
             tokens_in=cost.tokens_in,
             tokens_out=cost.out,
-            cost_usd=cost.usd(settings),
+            cost_usd=usd,
             latency_ms=(time.monotonic() - started) * 1000,
             tool_calls=tool_records,
             showcase=False,
             settings=settings,
         )
+        turn_trace.recorded(run_id=run_id, stop_reason=ended, cost_usd=usd, model_calls=cost.calls)
+        budgets.note_spend(usd, settings=settings)
+        return run_id
 
     try:
         while True:
             messages = evict_oldest(
                 messages, ceiling_tokens=settings.message_token_budget, settings=settings
             )
-            response = client.create(system=SYSTEM_PROMPT, messages=messages, tools=tool_params)
-
-            cost.add(response.usage)
+            response, text = call_model(tool_params)
             messages = [*messages, {"role": "assistant", "content": response.content}]
 
-            text = _text_of(response)
             if text is not None:
                 final_text = text
-                emit(EventKind.TEXT, {"text": text})
 
             if response.stop_reason != "tool_use":
                 break  # StopReason.END_TURN, the default
@@ -382,15 +435,12 @@ def run_turn(
             messages = evict_oldest(
                 messages, ceiling_tokens=settings.message_token_budget, settings=settings
             )
-            response = client.create(system=SYSTEM_PROMPT, messages=messages, tools=None)
-            cost.add(response.usage)
+            response, forced = call_model(None)
             messages = [*messages, {"role": "assistant", "content": response.content}]
             # The forced answer is the one a capped turn was spent producing;
             # it reaches the reader like any other, through the same guard.
-            forced = _text_of(response)
             if forced:
                 final_text = forced
-                emit(EventKind.TEXT, {"text": forced})
     except BaseException:
         # Every model call already made is billed whether or not the turn
         # finishes. Recording only on success let a turn that died on its
@@ -398,10 +448,10 @@ def run_turn(
         # session count included. The partial run is recorded without an
         # answer and the failure still propagates.
         if cost.calls:
-            record("")
+            record("", "error")
         raise
 
-    run_id = record(final_text)
+    run_id = record(final_text, stop_reason.value)
     on_event(AgentEvent(EventKind.DONE, {"stop_reason": stop_reason.value, "run_id": run_id}))
 
     return TurnResult(

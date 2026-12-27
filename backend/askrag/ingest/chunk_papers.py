@@ -284,7 +284,7 @@ def run(extracted_dir: Path, arxiv_db_path: Path, chunks_path: Path, settings: S
                     _log.warning(
                         "no arxiv.db metadata for %s; paper-level chunk has empty title/abstract",
                         paper_id,
-                        extra={"askrag_extra": {"askrag.arxiv_id": paper_id}},
+                        extra={"askrag.arxiv_id": paper_id},
                     )
                 count = 0
                 for chunk in chunk_paper(paper_id, path, title, abstract, settings):

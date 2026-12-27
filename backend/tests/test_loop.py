@@ -50,6 +50,8 @@ class ScriptedModelClient:
     """Returns canned responses in order; records every call's `tools` arg so
     tests can assert the forced final turn removes tools."""
 
+    model = "claude-haiku-5-5"
+
     def __init__(self, responses):
         self._responses = list(responses)
         self.tools_per_call: list[object] = []
@@ -349,6 +351,8 @@ class MeteredModelClient:
     tokenizer that counts a tenth more than the estimate does. `plan` says what
     to do on each call: a tool name, or the text of an answer."""
 
+    model = "claude-haiku-5-5"
+
     def __init__(self, plan):
         self._plan = list(plan)
         self.prompts: list[int] = []
@@ -609,6 +613,8 @@ def test_refused_tool_calls_emit_no_events(tmp_path, monkeypatch):
 
 class FailingOnCall:
     """Answers with a tool call until call `n`, which raises."""
+
+    model = "claude-haiku-5-5"
 
     def __init__(self, n):
         self.n, self.calls = n, 0

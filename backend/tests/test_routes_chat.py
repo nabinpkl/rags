@@ -8,13 +8,15 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import unquote
 
 import anyio
+import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from askrag import traces
+from askrag import telemetry, traces
 from askrag.api import routes_chat
 from askrag.api.session_store import SessionHistory, SessionStore
 from askrag.api.turn_slots import TurnSlots
@@ -56,6 +58,8 @@ class FakeResponse:
 class ScriptedModelClient:
     """Returns canned responses in order (askrag/agent/loop.py's own test
     pattern, tests/test_loop.py)."""
+
+    model = "claude-haiku-5-5"
 
     def __init__(self, responses):
         self._responses = list(responses)
@@ -291,6 +295,8 @@ def test_live_stream_is_incremental_not_a_buffered_dump(tmp_path, monkeypatch):
     release = threading.Event()
 
     class BlockingSecondCallClient:
+        model = "claude-haiku-5-5"
+
         def __init__(self):
             self.n_calls = 0
 
@@ -337,6 +343,8 @@ def test_live_stream_surfaces_a_terminal_event_on_loop_exception(tmp_path, monke
     settings = make_settings(tmp_path)
 
     class ExplodingClient:
+        model = "claude-haiku-5-5"
+
         def create(self, *, system, messages, tools):
             raise RuntimeError("boom")
 
@@ -795,3 +803,136 @@ def test_a_capped_turn_streams_its_forced_answer_before_cost_and_done(tmp_path, 
     assert [e["type"] for e in events][-3:] == ["text", "cost", "done"]
     assert events[-3]["text"] == "forced answer"
     assert events[-1]["stop_reason"] == "step_cap"
+
+
+# --- telemetry: what leaves the process, on the wire (D15, amendment 2026-12-27) ---
+
+
+class Collector:
+    """A local OTLP endpoint that keeps every byte it is sent."""
+
+    def __init__(self):
+        sent: list[bytes] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                sent.append(self.rfile.read(int(self.headers["content-length"])))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, format, *args):
+                pass
+
+        self.sent = sent
+        self._server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self._server.shutdown()
+        self._server.server_close()
+
+    def everything(self) -> bytes:
+        telemetry.force_flush()
+        return b"".join(self.sent)
+
+
+@pytest.fixture
+def collector():
+    collector = Collector()
+    yield collector
+    telemetry.shutdown()
+    collector.close()
+
+
+def _corpus_with(tmp_path, passage):
+    conn = sqlite3.connect(tmp_path / "corpus.db")
+    conn.execute("CREATE TABLE chunks (chunk_id TEXT, paper_id TEXT, text TEXT)")
+    conn.execute("INSERT INTO chunks VALUES ('p#0', '2505.09388', ?)", (passage,))
+    conn.commit()
+    conn.close()
+
+
+def test_no_paper_text_address_or_key_ever_reaches_a_collector(tmp_path, monkeypatch, collector):
+    """The model does what a hostile paper would ask for: it copies the paper
+    into a tool's arguments, into a tool name, and into its answer."""
+    passage = " ".join(f"alpha{i}" for i in range(200))
+    _corpus_with(tmp_path, passage)
+    settings = make_settings(
+        tmp_path,
+        corpus_dir=tmp_path,
+        otlp_endpoint=collector.url,
+        otlp_authorization="Basic collector-token",
+        anthropic_api_key="sk-ant-secret",
+        openrouter_api_key="sk-or-secret",
+        trace_ip_hash_salt="pepper",
+    )
+
+    def dispatch(name, args, *, scope=None):
+        if name == "read_paper":
+            return StubResult({"paper_id": "2505.09388", "text": passage})
+        raise LookupError(f"cannot use {passage}")
+
+    monkeypatch.setattr(registry, "dispatch", dispatch)
+    telemetry.init(settings, force=True)
+    client = ScriptedModelClient(
+        [
+            tool_use_response("1", name="read_paper", args={"paper_id": "2505.09388"}),
+            tool_use_response("2", name="search_corpus", args={"query": passage}),
+            tool_use_response("3", name=passage, args={"query": passage}),
+            text_response(f"The paper says {passage}"),
+        ]
+    )
+    app = make_app(settings=settings, client=client)
+    with TestClient(app, client=("203.0.113.77", 5000)) as http:
+        assert http.post("/api/chat", json={"question": "What does it say?"}).status_code == 200
+
+    sent = collector.everything()
+    assert b"What does it say?" in sent  # the trace did arrive
+    assert b"execute_tool read_paper" in sent
+    # One quote's worth for the arguments and one for the answer, no more.
+    assert 0 < sent.count(b"alpha") <= 2 * settings.quote_max_words
+    for secret in (b"203.0.113.77", b"sk-ant-secret", b"sk-or-secret", b"pepper"):
+        assert secret not in sent
+    assert traces.hash_ip("203.0.113.77", settings=settings).encode() not in sent
+
+
+def test_a_question_is_answered_when_the_collector_is_down(tmp_path):
+    settings = make_settings(tmp_path, otlp_endpoint="http://127.0.0.1:9", otlp_timeout_seconds=0.2)
+    telemetry.init(settings, force=True)
+    try:
+        app = make_app(settings=settings, client=ScriptedModelClient([text_response("Yes.")]))
+        started = time.monotonic()
+        with TestClient(app) as http:
+            events = _sse_data_lines(http.post("/api/chat", json={"question": "Still there?"}))
+        assert "Yes." in json.dumps(events)
+        assert time.monotonic() - started < 3
+    finally:
+        telemetry.shutdown()
+
+
+def _ours(caplog):
+    return [r for r in caplog.records if r.name == "askrag.api.routes_chat"]
+
+
+def test_a_refused_question_says_which_limit(tmp_path, caplog):
+    settings = make_settings(tmp_path, session_message_cap=0, chat_question_max_chars=20)
+    app = make_app(settings=settings, client=ScriptedModelClient([]))
+    with caplog.at_level("INFO", logger="askrag.api.routes_chat"), TestClient(app) as http:
+        http.post("/api/chat", json={"question": "short"})
+        http.post("/api/chat", json={"question": "x" * 21})
+    refused = [getattr(r, "askrag.refusal") for r in _ours(caplog)]
+    assert refused == ["session_limit", "question_too_long"]
+    assert "short" not in caplog.text
+
+
+def test_a_replayed_question_names_the_recorded_run(tmp_path, caplog):
+    settings = make_settings(tmp_path, global_daily_spend_cap_usd=0.0)
+    run_id = traces.record_run(
+        session_id="s", ip="1.2.3.4", question="q", answer_text="a", tokens_in=1, tokens_out=1,
+        cost_usd=0.0, latency_ms=1.0, tool_calls=[], showcase=True, settings=settings,
+    )  # fmt: skip
+    app = make_app(settings=settings, client=ScriptedModelClient([]))
+    with caplog.at_level("INFO", logger="askrag.api.routes_chat"), TestClient(app) as http:
+        http.post("/api/chat", json={"question": "anything"})
+    assert [getattr(r, "askrag.run_id") for r in _ours(caplog)] == [run_id]

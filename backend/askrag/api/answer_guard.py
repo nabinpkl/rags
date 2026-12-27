@@ -82,6 +82,16 @@ class HardenedAnswer:
     def changed(self) -> bool:
         return bool(self.stripped_ids) or bool(self.capped_quotes) or bool(self.dropped_quotes)
 
+    @property
+    def removed(self) -> dict[str, int | list[str]]:
+        """What was taken out, for the log and the trace: ids and counts, never
+        the words themselves."""
+        return {
+            "askrag.stripped_ids": list(self.stripped_ids),
+            "askrag.capped_quotes": self.capped_quotes,
+            "askrag.dropped_quotes": self.dropped_quotes,
+        }
+
 
 def retrieved_paper_ids(tool_calls: Sequence[ToolCallRecord]) -> frozenset[str]:
     """Papers these calls actually retrieved — the citation allow-list.
@@ -331,12 +341,5 @@ def harden(
         quoted, text=_ID_IN_TEXT.sub(_check, quoted.text), stripped_ids=tuple(stripped)
     )
     if result.changed:
-        _logger.warning(
-            "askrag.api.answer_guard: hardened an answer",
-            extra={
-                "askrag.stripped_ids": list(result.stripped_ids),
-                "askrag.capped_quotes": result.capped_quotes,
-                "askrag.dropped_quotes": result.dropped_quotes,
-            },
-        )
+        _logger.warning("askrag.api.answer_guard: hardened an answer", extra=result.removed)
     return result

@@ -25,12 +25,15 @@ flight, which the chat route fixes at `chat_max_concurrent_turns`
 step, tool-call and timeout caps.
 """
 
+import logging
 from dataclasses import dataclass
 from enum import Enum
 from typing import Literal
 
 from askrag import traces
 from askrag.config import Settings, get_settings
+
+_logger = logging.getLogger(__name__)
 
 
 class Verdict(Enum):
@@ -45,10 +48,12 @@ class Verdict(Enum):
 class BudgetDecision:
     """A typed, discriminated gate result. ``reason`` is a user-displayable,
     single-line string for DENY/REPLAY and empty for ALLOW. ``code`` is set
-    only where the panel can offer a way on: a new session."""
+    only where the panel can offer a way on: a new session. ``limit`` names the
+    cap that decided, for the log."""
 
     verdict: Verdict
     reason: str = ""
+    limit: str = ""
     code: Literal["session_limit"] | None = None
 
 
@@ -72,6 +77,7 @@ def check(session_id: str, ip: str, *, settings: Settings | None = None) -> Budg
         return BudgetDecision(
             Verdict.DENY,
             f"This session reached its {settings.session_message_cap}-message limit.",
+            limit="session_limit",
             code="session_limit",
         )
 
@@ -80,12 +86,36 @@ def check(session_id: str, ip: str, *, settings: Settings | None = None) -> Budg
         return BudgetDecision(
             Verdict.DENY,
             "You've reached today's usage limit for your network. Please try again tomorrow.",
+            limit="network_budget",
         )
 
     if traces.spend_today(settings=settings) >= settings.global_daily_spend_cap_usd:
         return BudgetDecision(
             Verdict.REPLAY,
             "The live demo's daily budget is spent. Live chat resumes tomorrow.",
+            limit="day_budget",
         )
 
     return _ALLOW
+
+
+def note_spend(added_usd: float, *, settings: Settings) -> None:
+    """Log once when the day's spend passes the warning share of the global cap,
+    and once when it passes the cap. Call it after recording a turn that cost
+    `added_usd`: the mark was passed by this turn if the total was below it
+    without it, so nothing has to be remembered between turns."""
+    cap = settings.global_daily_spend_cap_usd
+    spent = traces.spend_today(settings=settings)
+    for fraction in (1.0, settings.spend_warning_fraction):
+        if spent - added_usd < cap * fraction <= spent:
+            percent = round(fraction * 100)
+            _logger.warning(
+                # No quote marks: the alert's webhook text shows them escaped.
+                "askrag.agent.budgets: %d%% of the daily budget is spent",
+                percent,
+                extra={
+                    "askrag.budget_percent": percent,
+                    "askrag.spent_today_usd": round(spent, 4),
+                },
+            )
+            return

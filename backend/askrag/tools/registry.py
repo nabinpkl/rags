@@ -190,6 +190,14 @@ TOOLS: dict[str, ToolSpec] = {
 }
 
 
+_UNKNOWN_TOOL = "unknown"
+
+
+def known_name(name: str) -> str:
+    """A tool name is model-authored until it matches one of ours."""
+    return name if name in TOOLS else _UNKNOWN_TOOL
+
+
 def dispatch(
     name: str, raw_args: dict[str, Any], *, scope: tuple[str, ...] | None = None
 ) -> ToolResult:

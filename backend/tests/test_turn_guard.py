@@ -10,6 +10,7 @@ import sqlite3
 
 import pytest
 
+from askrag import telemetry
 from askrag.agent.loop import AgentEvent, EventKind
 from askrag.api.turn_guard import FAILED_STEP, TurnGuard
 from askrag.config import Settings
@@ -169,3 +170,55 @@ def test_an_unreadable_corpus_still_verifies_citations(tmp_path):
     """The recorded partial-open: quote caps need corpus.db, ids do not."""
     guard = TurnGuard(settings=Settings(corpus_dir=tmp_path / "absent", _env_file=None))  # ty: ignore[unknown-argument]
     assert "1234.56789" not in guard.apply(text("See arXiv:1234.56789.")).data["text"]
+
+
+# --- what a trace may hold: the browser's version, never the model's ---------------
+
+
+@pytest.fixture
+def traced(settings, capsys):
+    """Runs events inside one span and gives back the spans they left."""
+    telemetry.init(settings, force=True)
+
+    def run(*events):
+        guard = TurnGuard(settings=settings)
+        with telemetry.get_tracer("test").start_as_current_span("turn"):
+            for event in events:
+                guard.apply(event)
+        lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        return {line["name"]: line["attributes"] for line in lines if line["type"] == "span"}
+
+    yield run
+    telemetry.shutdown()
+
+
+def test_a_traced_answer_is_the_capped_one(traced, settings):
+    spans = traced(text(f"It says {words(0, 120)}.", [READ]))
+    shown = spans["turn"]["gen_ai.output.messages"]
+    assert "It says" in shown
+    assert 0 < passage_words(shown) <= settings.quote_max_words
+
+
+def test_traced_arguments_are_the_capped_ones(traced, settings):
+    spans = traced(tool_call("search_corpus", {"query": words(0, 120)}, [READ]))
+    shown = spans["turn"]["gen_ai.tool.call.arguments"]
+    assert 0 < passage_words(shown) <= settings.quote_max_words
+
+
+def test_arguments_the_tool_refuses_are_not_traced(traced):
+    spans = traced(tool_call("search_corpus", {"query": "q", "note": words(0, 120)}, [READ]))
+    assert spans["turn"]["gen_ai.tool.call.arguments"] == "{}"
+
+
+def test_a_trace_says_what_the_boundary_took_out(traced):
+    spans = traced(text(f"See 2401.99999. {words(0, 120)}", [READ]))
+    guard = spans["askrag.guard.answer"]
+    assert guard["askrag.stripped_ids"] == ["2401.99999"]
+    assert guard["askrag.capped_quotes"] == 1
+    assert passage_words(guard) == 0
+
+
+def test_the_last_text_written_on_a_span_is_the_one_it_keeps(traced):
+    spans = traced(text("Let me look."), text("Here it is."))
+    assert "Here it is." in spans["turn"]["gen_ai.output.messages"]
+    assert "Let me look." not in spans["turn"]["gen_ai.output.messages"]

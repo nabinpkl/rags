@@ -3595,3 +3595,38 @@ cost. Caching the prompt up to the new question would then cut that by most of
 90%.
 
 Spec updated: D11 (amendment 2026-12-27, what a question is charged for).
+
+## 2026-12-27 — one trace per question, read in OpenObserve (D15)
+
+**Context:** the pieces were there and did not add up to an answer to "what
+happened to this question". Search steps were timed, each as a trace of its own.
+Model calls, tools and the turn had no span. Why a turn failed was only in the
+container's output, which a deploy throws away. The output guard logged that it
+had changed an answer, and the formatter dropped the fields saying what. Nothing
+told anyone when something broke.
+
+**Decision:** `agent/turn_trace.py` makes one trace of each question, with the
+OpenTelemetry GenAI names. Logs go out over OTLP with the spans, `askrag.*`
+fields included. OpenObserve reads both, in the deploy behind a compose profile,
+capped at 768 MB and 30 days. `just observe-alerts` sets two alerts. The full
+rule on what a trace may hold is in D15; in short, the browser's version of the
+text and never the model's.
+
+**Alternatives rejected:** ClickStack (twice the memory, four containers, the
+same views); VictoriaTraces, VictoriaLogs and Grafana (a little less memory, no
+view of an agent, dashboards to build and keep); Langfuse (16 GB, and no site
+logs); the SDK's `LoggingHandler` (deprecated, and it sends every attribute it
+finds, not only ours); FastAPI auto-instrumentation (a span per health probe and
+page view, to learn what the proxy's log already says).
+
+**Consequence:** `ModelClient` now says which `model` it is. A question's text
+and its shown answer are held a second time, for 30 days, on the same host. The
+database connection spans are gone: at 0.2 ms each they were a third of every
+trace. Container output is now capped at 100 MB per service.
+
+**Dependency gate:** OpenObserve v1.3.0 (2026-12-23), AGPL-3.0, run unmodified
+from its own image, pinned by digest. No new Python package.
+
+**Revisit trigger:** in D15.
+
+Spec updated: D15 (amendment 2026-12-27).

@@ -176,3 +176,25 @@ def test_no_sequence_of_requests_exceeds_global_cap(settings):
     assert total <= cap + cost_per_request
     # The last ALLOW was granted strictly below the cap (no ALLOW at/over cap).
     assert spend_at_last_allow < cap
+
+
+# --- the warning before the cap --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("before", "cost", "said"),
+    [
+        (0.30, 0.05, []),
+        (0.38, 0.04, [80]),  # crosses 80% of $0.50
+        (0.41, 0.04, []),  # already past it: said once, not per question
+        (0.48, 0.03, [100]),
+        (0.30, 0.25, [100]),  # one jump past both says the one that matters
+        (0.55, 0.05, []),
+    ],
+)
+def test_the_day_s_budget_is_announced_once_at_each_mark(settings, caplog, before, cost, said):
+    spend(settings, cost=before)
+    spend(settings, cost=cost)
+    with caplog.at_level("WARNING", logger="askrag.agent.budgets"):
+        budgets.note_spend(cost, settings=settings)
+    assert [getattr(r, "askrag.budget_percent") for r in caplog.records] == said
