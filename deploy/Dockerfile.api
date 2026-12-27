@@ -30,6 +30,12 @@ COPY collector/pyproject.toml collector/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace --package askrag
 
+# The tokenizer's vocabulary (config.py tokenizer_encoding). tiktoken fetches it
+# on first use, so without this copy the first question after every restart
+# waits on a third party's server, and fails if that server does.
+RUN TIKTOKEN_CACHE_DIR=/opt/tiktoken \
+    /app/.venv/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+
 # Source stage: askrag alone, built as a wheel and unpacked into its own
 # directory with --no-deps. It stays OUT of the dependency venv on purpose:
 # the runtime copies the venv (1.7 GB, torch) and this package as two layers,
@@ -49,6 +55,7 @@ RUN groupadd --system --gid 10001 askrag \
     && useradd --system --uid 10001 --gid 10001 --no-create-home askrag
 
 COPY --from=builder --chown=root:root /app/.venv /app/.venv
+COPY --from=builder --chown=root:root /opt/tiktoken /opt/tiktoken
 # The trailing slash on /pkg/ copies its CONTENTS (askrag/ and its
 # dist-info) into site-packages. The python3.13 segment is the venv's own,
 # fixed by the digest-pinned uv base above.
@@ -62,6 +69,7 @@ ENV ASKRAG_CORPUS_DIR=/data/corpus \
     ASKRAG_EMBEDDING_CACHE_DIR=/data/corpus/models \
     ASKRAG_TRACES_DB_PATH=/state/traces.db \
     PYTHONUNBUFFERED=1 \
+    TIKTOKEN_CACHE_DIR=/opt/tiktoken \
     # The embedding weights are a pinned revision already present in the
     # read-only cache mount (D5). Offline mode makes that a guarantee: no
     # hub call at startup, no write attempt against a ro mount.
