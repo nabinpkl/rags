@@ -62,6 +62,34 @@ CONFIGS: dict[str, str] = {
     "rewrite": "Rewrite + hybrid",
 }
 
+# The table opens the README, so everything it names is explained beside it, in
+# words that need no knowledge of this project.
+METHOD_NOTES: dict[str, str] = {
+    "bm25": "matches the words of the question, scored with the BM25 formula.",
+    "vector": "matches meaning, by comparing embeddings of the question and the passages.",
+    "hybrid": "merges the keyword and semantic results with reciprocal rank fusion (RRF).",
+    "rerank": (
+        "reorders the hybrid results with a model that reads each passage beside the question."
+    ),
+    "rewrite": "has a language model rewrite the question, then runs the hybrid search on it.",
+}
+
+# Name and description per question type. The names are the site's (QUERY_TYPES
+# in frontend/lib/benchmarks/retrieval-benchmark.ts), held equal by a test.
+QUESTION_TYPES: dict[GoldenType, tuple[str, str]] = {
+    GoldenType.SINGLE_HOP: ("Plain lookup", "asks what one passage says"),
+    GoldenType.EXACT_MATCH: ("Named term", "uses an acronym, model or benchmark name"),
+    GoldenType.MULTI_HOP: (
+        "Two passages",
+        "needs two passages of one paper, and finding one scores half",
+    ),
+    GoldenType.KNOWN_HARD: ("Table or math", "is answered by a table or an equation"),
+    GoldenType.VOCABULARY_MISMATCH: (
+        "Unfamiliar wording",
+        "describes the idea without the paper's own terms",
+    ),
+}
+
 
 def paper_of(chunk_id: str) -> str:
     return chunk_id.split("#", 1)[0]
@@ -283,8 +311,7 @@ def render(
     doc_noun: str = "paper",
     embed_note: str = "the embedding API call",
     cost_note: str = (
-        "Cost is the mean per question that the providers billed: the embedding,"
-        " the rerank and the rewrite call."
+        "is the average amount the model providers billed, for embedding, reranking and rewriting."
     ),
 ) -> str:
     """Configs ranked by recall@k, best first, then recall@k per type."""
@@ -292,14 +319,12 @@ def render(
     pool_recall = {c: score(records, pools, c, pool_k).recall for c in configs}
     ranked = sorted(configs, key=lambda c: scores[c].recall, reverse=True)
     lines = [
-        f"{len(records)} golden questions, drafted by one model and checked by another"
-        " (D14 amendment 2026-09-30), over"
-        f" {n_papers:,} indexed {doc_noun}s and {n_chunks:,} chunks, scored at the"
-        f" top {k} the agent reads. Run `{run_id}`.",
+        f"The test has {len(records)} questions about {n_papers:,} indexed {doc_noun}s, which are"
+        f" split into {n_chunks:,} passages. One language model wrote the questions and a second"
+        f" model checked them. The result of each question is saved in `{run_id}.jsonl`.",
         "",
-        f"| Retrieval | Recall@{k} | nDCG@{k} | MRR | {doc_noun.capitalize()} recall@{k}"
-        f" | Recall@{pool_k}"
-        " | p50 latency | Cost / query |",
+        f"| Search method | Recall@{k} | nDCG@{k} | MRR | {doc_noun.capitalize()} recall@{k}"
+        f" | Recall@{pool_k} | Median latency | Cost per question |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for c in ranked:
@@ -310,41 +335,50 @@ def render(
             f" | {_usd(cost_usd[c])} |"
         )
 
+    lines += ["", "The search methods differ in how they find and order passages:", ""]
+    for c in ranked:
+        extra = f" It takes the top {pool_k} and uses {reranker}." if c == "rerank" else ""
+        lines.append(f"- **{configs[c]}** {METHOD_NOTES[c]}{extra}")
+    lines += [
+        "",
+        "The columns measure quality, speed and cost:",
+        "",
+        f"- **Recall@{k}** is the share of a question's expected passages found in the top {k}.",
+        f"- **nDCG@{k}** and **MRR** are higher when the expected passages are nearer the top."
+        " The best possible score is 1.",
+        f"- **{doc_noun.capitalize()} recall@{k}** is the share of questions with any passage"
+        f" from the right {doc_noun} in the top {k}.",
+        f"- **Recall@{pool_k}** is the share found in the top {pool_k}. Reranking reorders those"
+        f" {pool_k} passages, so this is the highest Recall@{k} it could reach.",
+        f"- **Median latency** was measured on a {HARDWARE}. It covers every step of a method,"
+        f" including {embed_note}.",
+        f"- **Cost per question** {cost_note}",
+    ]
+
     types = [t for t in GoldenType if any(r.type == t for r in records)]
     lines += [
         "",
-        f"Recall@{k} by question type:",
+        f"The next table has the Recall@{k} for each type of question:",
         "",
-        "| Question type | n | " + " | ".join(configs[c] for c in ranked) + " |",
+        "| Question type | Questions | " + " | ".join(configs[c] for c in ranked) + " |",
         "|" + "---|" * (2 + len(configs)),
     ]
     for t in types:
         subset = [r for r in records if r.type == t]
         cells = [_pct(score(subset, rankings, c, k).recall) for c in ranked]
-        lines.append(f"| {t.value} | {len(subset)} | " + " | ".join(cells) + " |")
+        name, detail = QUESTION_TYPES[t]
+        lines.append(f"| **{name}:** {detail} | {len(subset)} | " + " | ".join(cells) + " |")
     if GoldenType.VOCABULARY_MISMATCH in types:
         lines += [
             "",
-            "vocabulary_mismatch questions may not use any word of their passage that"
-            " appears in 500 or fewer chunks, so keyword search can match them only"
-            " on common field words.",
+            f"{QUESTION_TYPES[GoldenType.VOCABULARY_MISMATCH][0]} questions avoid every word of"
+            " their passage that appears in 500 or fewer passages, so keyword search can match"
+            " only common words.",
         ]
-    rewrite_note = (
-        " Rewrite + hybrid searches one model rewrite of the question; its latency"
-        " includes the rewrite call."
-        if "rewrite" in configs
-        else ""
-    )
     lines += [
         "",
-        f"Recall@{pool_k} is the most a reranker reordering the top {pool_k} into"
-        f" the top {k} could reach.{rewrite_note} Hybrid + rerank"
-        f" reorders hybrid's top {pool_k} with {reranker}; its latency includes"
-        " retrieving that pool.",
-        "",
-        f"One question is {100 / len(records):.1f} points at this size, so gaps"
-        " under about 5 points are noise. Latency is the median per question on"
-        f" a {HARDWARE}; the semantic leg includes {embed_note}. {cost_note}",
+        f"With {len(records)} questions, one question moves a score by"
+        f" {100 / len(records):.1f} points, so gaps under about 5 points are noise.",
     ]
     return "\n".join(lines) + "\n"
 

@@ -1,24 +1,26 @@
 # askRAG
 
-Agentic RAG over a sample of arXiv computer science papers. An agent in a side
-panel answers questions by calling tools (hybrid search, metadata queries,
-paper reading, UI driving) on a hand-built loop, and quotes
-what it read, never more than 50 words at a time.
+askRAG answers questions about computer science papers from arXiv. An AI agent
+searches a collection of papers, reads the passages it finds, and writes an
+answer that cites them.
+
+This design is called agentic retrieval-augmented generation (RAG). Retrieval
+means that the model answers from passages it has looked up. Agentic means that
+the model decides what to look up, and when it has enough to answer.
 
 ## Benchmarks
 
 ![The retrieval benchmark page](docs/screenshots/benchmarks.png)
 
-The benchmark measures how often each search method puts the right passage
-among the ten that the agent reads. Recall@k is the share of a question's
-expected passages (chunks) in the top k, and paper recall counts any chunk of
-the expected paper. `just eval-publish` writes the tables below and the
-`/benchmarks` page from the same committed run.
+The benchmark compares ways of searching the papers. For each question, it
+checks whether the right passages are among the ten that the agent would read.
+The agent uses the method in the table called Hybrid + rerank. The test ran in
+October 2026, on the papers indexed at that time.
 
 <!-- retrieval-evals:start -->
-93 golden questions, drafted by one model and checked by another (D14 amendment 2026-09-30), over 1,046 indexed papers and 51,932 chunks, scored at the top 10 the agent reads. Run `0a4464659e57`.
+The test has 93 questions about 1,046 indexed papers, which are split into 51,932 passages. One language model wrote the questions and a second model checked them. The result of each question is saved in `0a4464659e57.jsonl`.
 
-| Retrieval | Recall@10 | nDCG@10 | MRR | Paper recall@10 | Recall@50 | p50 latency | Cost / query |
+| Search method | Recall@10 | nDCG@10 | MRR | Paper recall@10 | Recall@50 | Median latency | Cost per question |
 |---|---|---|---|---|---|---|---|
 | Hybrid + rerank | 90% | 0.79 | 0.77 | 99% | 93% | 735 ms | $0.000659 |
 | Hybrid (RRF) | 79% | 0.58 | 0.52 | 94% | 93% | 216 ms | <$0.000001 |
@@ -26,22 +28,40 @@ the expected paper. `just eval-publish` writes the tables below and the
 | Semantic (vector) | 74% | 0.52 | 0.46 | 88% | 82% | 115 ms | <$0.000001 |
 | Rewrite + hybrid | 68% | 0.46 | 0.40 | 90% | 91% | 5040 ms | $0.000043 |
 
-Recall@10 by question type:
+The search methods differ in how they find and order passages:
 
-| Question type | n | Hybrid + rerank | Hybrid (RRF) | Keyword (BM25) | Semantic (vector) | Rewrite + hybrid |
+- **Hybrid + rerank** reorders the hybrid results with a model that reads each passage beside the question. It takes the top 50 and uses voyageai/rerank-3-lite through OpenRouter.
+- **Hybrid (RRF)** merges the keyword and semantic results with reciprocal rank fusion (RRF).
+- **Keyword (BM25)** matches the words of the question, scored with the BM25 formula.
+- **Semantic (vector)** matches meaning, by comparing embeddings of the question and the passages.
+- **Rewrite + hybrid** has a language model rewrite the question, then runs the hybrid search on it.
+
+The columns measure quality, speed and cost:
+
+- **Recall@10** is the share of a question's expected passages found in the top 10.
+- **nDCG@10** and **MRR** are higher when the expected passages are nearer the top. The best possible score is 1.
+- **Paper recall@10** is the share of questions with any passage from the right paper in the top 10.
+- **Recall@50** is the share found in the top 50. Reranking reorders those 50 passages, so this is the highest Recall@10 it could reach.
+- **Median latency** was measured on a 4-core Arm server (Neoverse N1), no GPU. It covers every step of a method, including the embedding API call.
+- **Cost per question** is the average amount the model providers billed, for embedding, reranking and rewriting.
+
+The next table has the Recall@10 for each type of question:
+
+| Question type | Questions | Hybrid + rerank | Hybrid (RRF) | Keyword (BM25) | Semantic (vector) | Rewrite + hybrid |
 |---|---|---|---|---|---|---|
-| single_hop | 26 | 100% | 100% | 96% | 92% | 85% |
-| exact_match | 9 | 100% | 89% | 100% | 78% | 89% |
-| multi_hop | 10 | 70% | 55% | 45% | 60% | 60% |
-| known_hard | 20 | 85% | 80% | 75% | 70% | 60% |
-| vocabulary_mismatch | 28 | 89% | 64% | 68% | 64% | 54% |
+| **Plain lookup:** asks what one passage says | 26 | 100% | 100% | 96% | 92% | 85% |
+| **Named term:** uses an acronym, model or benchmark name | 9 | 100% | 89% | 100% | 78% | 89% |
+| **Two passages:** needs two passages of one paper, and finding one scores half | 10 | 70% | 55% | 45% | 60% | 60% |
+| **Table or math:** is answered by a table or an equation | 20 | 85% | 80% | 75% | 70% | 60% |
+| **Unfamiliar wording:** describes the idea without the paper's own terms | 28 | 89% | 64% | 68% | 64% | 54% |
 
-vocabulary_mismatch questions may not use any word of their passage that appears in 500 or fewer chunks, so keyword search can match them only on common field words.
+Unfamiliar wording questions avoid every word of their passage that appears in 500 or fewer passages, so keyword search can match only common words.
 
-Recall@50 is the most a reranker reordering the top 50 into the top 10 could reach. Rewrite + hybrid searches one model rewrite of the question; its latency includes the rewrite call. Hybrid + rerank reorders hybrid's top 50 with voyageai/rerank-3-lite through OpenRouter; its latency includes retrieving that pool.
-
-One question is 1.1 points at this size, so gaps under about 5 points are noise. Latency is the median per question on a 4-core Arm server (Neoverse N1), no GPU; the semantic leg includes the embedding API call. Cost is the mean per question that the providers billed: the embedding, the rerank and the rewrite call.
+With 93 questions, one question moves a score by 1.1 points, so gaps under about 5 points are noise.
 <!-- retrieval-evals:end -->
+
+The saved results are in [`evals/runs/`](evals/runs/). The command `just
+eval-publish` writes this section and the site's benchmark page from them.
 
 ## Architecture
 
@@ -50,38 +70,40 @@ One question is 1.1 points at this size, so gaps under about 5 points are noise.
   <img src="docs/diagrams/architecture-light.svg" alt="askRAG architecture. A question goes to the agent, which works in a loop with four tools (Drive UI, Metadata, Read and Search) and returns an answer. Behind the Search tool is the RAG pipeline: papers are split into chunks, indexed for keyword and vector search, and the two result lists are fused and reranked.">
 </picture>
 
-askRAG has two parts. The agent decides what to look up and when it has enough
-to answer. The RAG pipeline finds the passages the agent asks for.
+askRAG has two parts. The agent decides what to look up. The RAG pipeline finds
+the passages that the agent asks for.
 
 ### RAG pipeline
 
-1. **Chunks.** Each paper's text is split at its section headings into chunks
-   of up to about 1,000 tokens that overlap by 15%. A chunk keeps its section
-   and page numbers, so an answer can cite the exact place. One more chunk per
-   paper holds the title and abstract.
+1. **Chunks.** Each paper's text is split at its section headings into passages,
+   called chunks, of up to about 1,000 tokens (roughly 700 words). Neighboring
+   chunks overlap by 15%. A chunk keeps its section and page numbers, so an
+   answer can cite the exact place. One more chunk per paper has the title and
+   abstract.
 2. **Keyword and vector indexes.** Every chunk goes into two indexes. The
-   keyword index (BM25 in SQLite) finds exact terms, such as a method's name.
-   The vector index (512-dimension pplx-embed-v1-0.6b embeddings in Chroma)
-   finds passages that say the same thing in different words.
+   keyword index finds exact terms, such as a method's name. It uses BM25, a
+   standard formula for ranking keyword matches, in SQLite. The vector index
+   finds passages that say the same thing in different words. It compares
+   embeddings, which are lists of numbers that represent the meaning of a text.
+   The embeddings come from the model pplx-embed-v1-0.6b and are stored in
+   Chroma, a vector database.
 3. **Fusion.** A search asks each index for its best 50 chunks. Reciprocal rank
    fusion merges the two lists by position, so a chunk that both indexes rank
    highly rises to the top.
-4. **Rerank.** Voyage rerank-3-lite reads the query beside each of the top 50
-   fused chunks and picks the 10 that the agent gets.
+4. **Rerank.** The model Voyage rerank-3-lite reads the query beside each of the
+   top 50 fused chunks and picks the 10 that the agent gets.
 
-If the vector index or the reranker is unavailable, search continues with the
-steps that still work.
+If the vector index or the reranker is unavailable, the search runs without it.
 
 ### Agent loop
 
-The model starts with the question and no passages. It has to find its own
-evidence:
+The model starts with the question and has to find its own evidence:
 
 1. The model reads the question and calls up to four tools at once.
-2. The server checks each call against the tool's schema, runs it, and adds the
+2. The server checks that each call has valid arguments, runs it, and adds the
    result to the conversation.
-3. The model reads the results. It either calls more tools, for example to
-   reword a search or read a paper in depth, or writes the answer.
+3. The model reads the results. It then calls more tools, for example to reword
+   a search or read a paper in depth, or it writes the answer.
 4. After eight rounds of tool calls or 80,000 tokens, the server takes the
    tools away and the model answers from what it has found.
 
@@ -92,66 +114,82 @@ evidence:
 | Metadata (`query_metadata`) | Counts papers and looks up facts such as year, category and license |
 | Drive UI (`drive_ui`) | Opens a paper, jumps to a page or filters the list on the reader's screen |
 
-The loop is plain Python with no agent framework, in
+The loop is plain Python, written without an agent framework, in
 [`backend/askrag/agent/loop.py`](backend/askrag/agent/loop.py). The server
 applies three rules to everything the model does:
 
-- **Citations are checked.** An arXiv id stays in the answer only if a tool
-  returned that paper during the conversation.
-- **Quotes are capped** at 50 words each and three per paper in an answer.
+- **Citations are checked.** The arXiv number of a paper stays in the answer
+  only if a tool returned that paper during the conversation.
+- **Quotes are capped** at 50 words each, and at three per paper in an answer.
 - **Papers are treated as untrusted.** Their text reaches the model marked as
   data, and every tool is read-only, so an instruction hidden in a paper cannot
   change or delete anything on the server.
 
-## What is in it
+## Website pages
 
-- **RAG Demo** (`/demo`): 1,046 indexed papers, a PDF reader, and the agent
-  panel beside them.
-- **Explore** (`/`): a filterable list over all 78,024 catalog rows.
-- **Citations** (`/citations`) and **Category trends** (`/trends`): what the
-  sample cites most, and arXiv's own category counts by month.
-- **Benchmarks** (`/benchmarks`): the retrieval benchmark above, per method, per
-  question type and per query.
+The paper counts below are from December 2026.
 
-## Layout
-
-| Path | What it holds |
+| Page | What it shows |
 |---|---|
-| `backend/` | FastAPI app, the agent loop and its tools, ingest (chunk, embed, index) |
-| `frontend/` | Next.js static export: the pages above |
-| `evals/` | Golden set, retrieval eval runner, the committed run |
-| `collector/` | Corpus acquisition from the Kaggle arXiv snapshot and the Google-hosted PDF mirror |
-| `deploy/` | Docker Compose for the API and Caddy; runbook in [`deploy/README.md`](deploy/README.md) |
-| `docs/` | Design spec, architecture map, mockups |
+| Explore (`/`) | A list of the 89,628 papers in the catalog, with filters |
+| Citations (`/citations`) | The works that the collected papers cite most |
+| Trends (`/trends`) | The number of papers on arXiv per category and month |
+| Map (`/map`) | The papers placed by the similarity of their abstracts |
+| RAG Demo (`/demo`) | The 1,292 papers that the agent can search, a PDF reader, and the agent when it is turned on |
+| Benchmarks (`/benchmarks`) | The benchmark above, with the result of each question |
+| Architecture (`/architecture`) | Diagrams of the RAG pipeline and the agent |
 
-The design spec is the source of truth:
-[`docs/superpowers/specs/2026-07-04-agentic-rag-design.md`](docs/superpowers/specs/2026-07-04-agentic-rag-design.md),
-with its decision log in [`DECISIONS.md`](DECISIONS.md). The project was built
-with coding agents; their contract is [`AGENTS.md`](AGENTS.md).
+## Repository layout
 
-## Running it
+| Path | Contents |
+|---|---|
+| `backend/` | The API server, the agent and its tools, and the code that prepares papers for search |
+| `frontend/` | The website, built with Next.js |
+| `evals/` | The benchmark: its questions, the code that runs it, and the saved results |
+| `collector/` | The code that downloads papers from public arXiv copies on Kaggle and Google Cloud |
+| `deploy/` | The Docker setup, with instructions in [`deploy/README.md`](deploy/README.md) |
+| `docs/` | The design documents |
 
-Needs [uv](https://docs.astral.sh/uv/), [pnpm](https://pnpm.io/),
-[just](https://github.com/casey/just), Docker, and an
-[OpenRouter](https://openrouter.ai/) key.
+The [design document](docs/superpowers/specs/2026-07-04-agentic-rag-design.md)
+describes how each part works and why. [`DECISIONS.md`](DECISIONS.md) lists
+later decisions by date. The project was built with AI coding agents, which
+follow the instructions in [`AGENTS.md`](AGENTS.md).
 
-1. Build a corpus: `just setup`, then the collector recipes in
-   [`collector/README.md`](collector/README.md), then `just text`, `just
-   citations`, `just frontier` and `just index`. Data lands in `corpus/`,
-   which is never committed.
-2. `cp deploy/.env.example deploy/.env` and fill it in.
-3. `just deploy` serves the app on `127.0.0.1:8420`.
+## Local setup
 
-`just check` runs the full lint, type and test gate, the same one CI runs.
+askRAG needs [uv](https://docs.astral.sh/uv/) for Python,
+[pnpm](https://pnpm.io/) for JavaScript, [just](https://github.com/casey/just)
+for running commands, and Docker. It also needs an API key from
+[OpenRouter](https://openrouter.ai/), which serves the embedding and rerank
+models.
+
+1. Add the key to `backend/.env` as `OPENROUTER_API_KEY=<your key>`.
+2. Run `just setup`, then download papers with `just latest` or another command
+   from [`collector/README.md`](collector/README.md).
+3. Prepare the papers for search with four commands, in this order:
+   - `just text` extracts the text from the PDFs.
+   - `just citations` finds which works the papers cite.
+   - `just frontier` chooses the papers to index.
+   - `just index` splits them into chunks and builds the two indexes.
+4. Copy `deploy/.env.example` to `deploy/.env` and fill it in. The comments in
+   the file explain each setting. The agent is off by default, and
+   `ASKRAG_AGENT_ENABLED=true` with an Anthropic API key turns it on.
+5. Run `just deploy`, then open `http://127.0.0.1:8420`.
+
+The papers and indexes are saved in `corpus/`, which Git ignores. `just check`
+runs every lint, type check and test, and GitHub runs the same command on each
+push to `main`.
 
 ## Papers and license
 
-The code is MIT licensed (see [`LICENSE`](LICENSE)). It depends on PyMuPDF,
-which is AGPL-3.0, so a running copy of the app must offer users its source;
-[`NOTICE`](NOTICE) says how. The papers are not part
-of this repo and keep their own licenses: the app reads them from arXiv's
-public mirror, links PDFs to arxiv.org at a pinned version, and quotes at
-most 50 words, three times per paper, per answer. The golden set commits
-questions and chunk ids, not passage text.
+The code has the MIT license (see [`LICENSE`](LICENSE)). It uses PyMuPDF, whose
+AGPL-3.0 license requires anyone who runs the app for other people to offer them
+its source code (see [`NOTICE`](NOTICE)).
+
+The papers are not part of this repository and keep their own licenses. The app
+reads them from a public copy of arXiv and links each PDF to the exact version
+on arxiv.org. An answer quotes at most 50 words at a time, and at most three
+times per paper. The benchmark's questions are in this repository, and the
+passages that answer them are listed by number, without their text.
 
 Thank you to arXiv for use of its open access interoperability.

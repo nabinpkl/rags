@@ -44,7 +44,8 @@ class EvalSource:
     eval_settings: Callable[[Settings], Settings]
     # Terms no exact_match question may hinge on, from the sampled chunks.
     anchor_excluded: Callable[[list[SourceChunk]], frozenset[str]]
-    # Words for the report: what a document is, and how the vector leg embeds.
+    # Words for the report: what a document is, how the vector leg embeds, and
+    # the end of the sentence that starts "Cost per question".
     doc_noun: str
     embed_note: str
     cost_note: str
@@ -88,8 +89,8 @@ EVAL_SOURCES: dict[str, EvalSource] = {
         doc_noun="paper",
         embed_note="the embedding API call",
         cost_note=(
-            "Cost is the mean per question that the providers billed: the embedding,"
-            " the rerank and the rewrite call."
+            "is the average amount the model providers billed, for embedding, reranking and"
+            " rewriting."
         ),
     ),
     "claude_transcripts": EvalSource(
@@ -109,6 +110,6 @@ EVAL_SOURCES: dict[str, EvalSource] = {
         anchor_excluded=_transcript_tool_names,
         doc_noun="session",
         embed_note="the embedding API call",
-        cost_note="Cost is the mean per question that the providers billed: the embedding.",
+        cost_note="is the average amount the model provider billed, for embedding.",
     ),
 }

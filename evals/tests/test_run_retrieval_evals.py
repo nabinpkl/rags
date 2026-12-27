@@ -2,6 +2,7 @@
 handed in, so nothing here touches the index or the embedding API."""
 
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,8 @@ from askrag.config import Settings
 from evals.golden_set import Difficulty, GoldenChecks, GoldenRecord, GoldenType
 from evals.run_retrieval_evals import (
     CONFIGS,
+    METHOD_NOTES,
+    QUESTION_TYPES,
     _usd,
     configs_for,
     fingerprint,
@@ -126,13 +129,13 @@ def test_render_ranks_configs_best_first_and_has_a_row_per_present_type():
     assert "| Rewrite + hybrid | 100% |" in table
     assert "| Hybrid + rerank | 100% |" in table
     assert table.index("Hybrid (RRF) |") < table.index("Keyword (BM25) |")
-    assert "| multi_hop | 1 |" in table
-    assert "known_hard" not in table
-    assert "common field words" not in table
-    assert "checked by another" in table
-    assert "with voyageai/rerank-3-lite through OpenRouter;" in table
+    assert "| **Two passages:** needs two passages" in table
+    assert "Table or math" not in table
+    assert "Unfamiliar wording" not in table
+    assert "a second model checked them" in table
+    assert "uses voyageai/rerank-3-lite through OpenRouter." in table
     assert "build host" not in table
-    assert "top 10 the agent reads" in table
+    assert "found in the top 10." in table
 
 
 def test_fingerprint_moves_with_the_set_its_rewrites_and_the_constants(tmp_path: Path):
@@ -158,6 +161,40 @@ def test_fingerprint_moves_with_the_set_its_rewrites_and_the_constants(tmp_path:
     assert fp(Settings()) != base
 
 
+def test_the_table_needs_no_knowledge_of_the_project():
+    """It is the first thing in the README, so it is read by people who have
+    only the README: no decision numbers, no spec sections, no dataset keys."""
+    records = [record(f"q{i}", ["p#1"], t) for i, t in enumerate(GoldenType)]
+    rankings = {r.id: {c: ["p#1"] for c in CONFIGS} for r in records}
+    table = render(
+        records,
+        rankings,
+        rankings,
+        LATENCY,
+        COST,
+        10,
+        50,
+        n_papers=1,
+        n_chunks=1,
+        run_id="abc",
+        reranker="a reranker",
+    )
+    assert not re.search(r"\bD\d+\b|§|#\d|amendment|\bgolden\b|\bleg\b", table)
+    for t in GoldenType:
+        assert t.value not in table
+        assert f"| **{QUESTION_TYPES[t][0]}:** {QUESTION_TYPES[t][1]} | 1 |" in table
+    for c, label in CONFIGS.items():
+        assert f"- **{label}** {METHOD_NOTES[c]}" in table
+
+
+def test_question_types_have_the_names_the_site_shows():
+    site = (
+        Path(__file__).parents[2] / "frontend/lib/benchmarks/retrieval-benchmark.ts"
+    ).read_text()
+    for t, (name, _) in QUESTION_TYPES.items():
+        assert re.search(rf'{t.value}: \{{\s*name: "{re.escape(name)}"', site), t.value
+
+
 def test_render_explains_the_mismatch_row():
     records = [record("q1", ["p#1"], GoldenType.VOCABULARY_MISMATCH)]
     rankings = {"q1": {c: ["p#1"] for c in CONFIGS}}
@@ -174,7 +211,7 @@ def test_render_explains_the_mismatch_row():
         run_id="abc",
         reranker="a reranker",
     )
-    assert "only on common field words" in table
+    assert "keyword search can match only common words" in table
 
 
 @pytest.mark.parametrize(
@@ -219,7 +256,7 @@ def test_a_transcripts_table_names_sessions_and_no_rewrite():
         cost_note="Nothing is billed.",
     )
     assert "3 indexed sessions" in table and "Session recall@10" in table
-    assert "Rewrite" not in table and "Nothing is billed." in table
+    assert "ewrite" not in table and "Nothing is billed." in table
 
 
 def test_only_non_arxiv_sources_add_their_name_to_the_fingerprint(tmp_path: Path):
