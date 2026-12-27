@@ -90,10 +90,11 @@ export interface AgentSessionState {
   // use-agent-stream.ts clears the visible turns to match.
   scope: string | null;
   turns: Turn[];
-  // The citation-verification set (DECISIONS.md 2026-07-08): a paper id
-  // lands here only once a tool_call/ui_action that referenced it is
-  // confirmed by an ok=true tool_result_summary. message-markdown.tsx reads
-  // this to decide chip vs plain text.
+  // The citation-verification set (DECISIONS.md 2026-07-08, 2026-12-27): a
+  // paper id lands here once a tool_call/ui_action that referenced it is
+  // confirmed by an ok=true tool_result_summary, or once the turn's `done`
+  // lists it among the papers its searches returned. Never from the answer's
+  // own text. message-markdown.tsx reads this to decide chip vs plain text.
   //
   // Deliberately SESSION-scoped, not turn-scoped (round 2 review nit): a chip
   // renders for any paper the agent genuinely accessed (ok=true) at any point
@@ -341,6 +342,12 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
               retrieved: event.retrieved,
             }),
             citationsByPaper: mergeCitations(state.citationsByPaper, event.citations),
+            // A search has no paper_id argument to verify on the way, so its
+            // papers are only known here, from the server's own list.
+            verifiedPaperIds: new Set([
+              ...state.verifiedPaperIds,
+              ...event.citations.map((citation) => citation.paper_id),
+            ]),
           };
         }
 

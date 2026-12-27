@@ -52,7 +52,35 @@ describe("agent-session-store — citation verification", () => {
     expect(useAgentSessionStore.getState().verifiedPaperIds.has("1409.7842")).toBe(true);
   });
 
-  it("never verifies an id search_corpus merely surfaced (no paper_id arg to pair against)", () => {
+  it("verifies the papers a search found once the server lists them, and only those", () => {
+    const { startTurn, applyEvent } = useAgentSessionStore.getState();
+    startTurn("which papers do this?");
+    applyEvent({ type: "tool_call", name: "search_corpus", args: { query: "decoding" } });
+    applyEvent({ type: "tool_result_summary", name: "search_corpus", ok: true, error: null });
+    applyEvent({ type: "text", text: "DARTree (2608.13524), unlike 2401.99999." });
+    applyEvent({
+      type: "done",
+      stop_reason: "end_turn",
+      run_id: "r1",
+      retrieved: true,
+      citations: [{ paper_id: "2608.13524", chunk_ids: ["c1"] }],
+    });
+
+    expect([...useAgentSessionStore.getState().verifiedPaperIds]).toEqual(["2608.13524"]);
+  });
+
+  it("keeps an earlier question's papers verified when a later one names them", () => {
+    const { startTurn, applyEvent } = useAgentSessionStore.getState();
+    const done = { type: "done", stop_reason: "end_turn", run_id: "r", retrieved: true } as const;
+    startTurn("first");
+    applyEvent({ ...done, citations: [{ paper_id: "2608.13524", chunk_ids: ["c1"] }] });
+    startTurn("and which of those is fastest?");
+    applyEvent({ ...done, citations: [] });
+
+    expect(useAgentSessionStore.getState().verifiedPaperIds.has("2608.13524")).toBe(true);
+  });
+
+  it("does not verify a search's papers before the server has listed them", () => {
     const { startTurn, applyEvent } = useAgentSessionStore.getState();
     startTurn("q");
 

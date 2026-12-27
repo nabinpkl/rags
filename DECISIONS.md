@@ -3630,3 +3630,31 @@ from its own image, pinned by digest. No new Python package.
 **Revisit trigger:** in D15.
 
 Spec updated: D15 (amendment 2026-12-27).
+
+## 2026-12-27 — a searched paper is a link too, and the agent panel starts open
+
+**Context:** the 2026-07-08 rule makes a paper id in an answer a link only once
+a step that named that paper succeeded. A search names no paper, so an answer
+built from searches alone, the usual kind, had no links at all: 0 of 7 in one of
+the two recorded answers. That entry said to revisit when the stream carries the
+retrieved ids, which `done.citations` has since #27.
+
+**Decision:** when a turn ends, the ids in `done.citations` join the verified
+set. It is the server's list of what the searches returned, never the answer's
+text, so an id the model made up still renders as plain text.
+
+The RAG demo now loads with the agent column open from `lg:` (1024px) up. It had
+started closed at every width. Below that the panel is a sheet over the whole
+list, so it still waits for the Agent button.
+
+**Alternatives rejected:** linking any id the server let through
+(`answer_guard.py` already strips the others, but then one check stands where
+there were two); remembering that a reader closed the panel (a stored setting
+for one click per visit).
+
+**Consequence:** links appear as the turn ends, a moment after its text. At
+1024px the list is 292px wide beside the panel, checked and readable.
+
+**Revisit trigger:** readers closing the panel before they ask anything.
+
+Spec updated: no.
