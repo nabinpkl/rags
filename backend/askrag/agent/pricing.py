@@ -7,8 +7,10 @@ Two sources of truth, in priority order:
    a pydantic extra. When it is there, it IS the cost: no rate table to keep in
    sync with a model id, no drift when a model is repriced.
 2. **`config.py`'s rate table.** Real Anthropic sends no cost field (D3, the
-   prod path), so Haiku turns are priced from `agent_usd_per_mtok_*` exactly as
-   before.
+   prod path), so Haiku turns are priced from `agent_usd_per_mtok_*`, or from
+   `agent_long_usd_per_mtok_*` for a call whose prompt passes
+   `agent_long_prompt_tokens`. The provider bills each call by its own prompt
+   size, so the table is applied call by call, never to a turn's totals.
 
 Tool spend (the search's query embedding and rerank, D8 amendment
 2026-10-14) is always the provider's billed figure and is added on top of
@@ -27,30 +29,59 @@ from typing import Any
 from askrag.config import Settings
 
 
+@dataclass(frozen=True)
+class CallTokens:
+    """One model call's usage, split the way it is billed."""
+
+    fresh: int
+    cache_write: int
+    cache_read: int
+    out: int
+
+    @property
+    def prompt(self) -> int:
+        """What the provider sizes the call by: everything it read, cached or not."""
+        return self.fresh + self.cache_write + self.cache_read
+
+    def usd(self, settings: Settings) -> float:
+        if self.prompt > settings.agent_long_prompt_tokens:
+            fresh, write, read, out = (
+                settings.agent_long_usd_per_mtok_in,
+                settings.agent_long_usd_per_mtok_cache_write,
+                settings.agent_long_usd_per_mtok_cache_read,
+                settings.agent_long_usd_per_mtok_out,
+            )
+        else:
+            fresh, write, read, out = (
+                settings.agent_usd_per_mtok_in,
+                settings.agent_usd_per_mtok_cache_write,
+                settings.agent_usd_per_mtok_cache_read,
+                settings.agent_usd_per_mtok_out,
+            )
+        return (
+            self.fresh * fresh + self.cache_write * write + self.cache_read * read + self.out * out
+        ) / 1_000_000
+
+
 @dataclass
 class TurnCost:
-    """Accumulates one turn's usage across every model call it makes.
+    """Accumulates one turn's usage, call by call."""
 
-    Token counters are billing-tier-aware: `fresh_in` (input + cache creation)
-    bills at the full input rate, `cache_read` at the reduced one (D3 prompt
-    caching). Both are real context, so both count toward the token budget —
-    only the price differs.
-    """
-
-    fresh_in: int = 0
-    out: int = 0
-    cache_read: int = 0
+    per_call: list[CallTokens] = field(default_factory=list)
     provider_usd: float = 0.0
     tool_usd: float = 0.0
-    calls: int = 0
     # Vacuously true; the first unpriced response falsifies it for the turn.
     every_call_priced: bool = field(default=True)
 
     def add(self, usage: Any) -> None:
-        self.calls += 1
-        self.fresh_in += usage.input_tokens + (usage.cache_creation_input_tokens or 0)
-        self.out += usage.output_tokens
-        self.cache_read += usage.cache_read_input_tokens or 0
+        self.per_call.append(
+            CallTokens(
+                fresh=usage.input_tokens,
+                cache_write=usage.cache_creation_input_tokens or 0,
+                cache_read=usage.cache_read_input_tokens or 0,
+                out=usage.output_tokens,
+            )
+        )
 
         reported = getattr(usage, "cost", None)
         # A dollar figure must be a finite, non-negative number. bool is an int
@@ -76,26 +107,28 @@ class TurnCost:
         self.tool_usd += usd
 
     @property
+    def calls(self) -> int:
+        return len(self.per_call)
+
+    @property
+    def out(self) -> int:
+        return sum(call.out for call in self.per_call)
+
+    @property
     def tokens_in(self) -> int:
         """The persisted/reported input total, billing-tier-agnostic."""
-        return self.fresh_in + self.cache_read
+        return sum(call.prompt for call in self.per_call)
 
     @property
     def tokens_total(self) -> int:
         """Everything that occupied context this turn — what the token budget
         is measured against."""
-        return self.fresh_in + self.cache_read + self.out
+        return self.tokens_in + self.out
 
     def usd(self, settings: Settings) -> float:
         return self._model_usd(settings) + self.tool_usd
 
     def _model_usd(self, settings: Settings) -> float:
-        if self.calls == 0:
-            return 0.0
         if self.every_call_priced:
             return self.provider_usd
-        return (
-            self.fresh_in / 1_000_000 * settings.agent_usd_per_mtok_in
-            + self.out / 1_000_000 * settings.agent_usd_per_mtok_out
-            + self.cache_read / 1_000_000 * settings.agent_usd_per_mtok_cache_read
-        )
+        return sum(call.usd(settings) for call in self.per_call)

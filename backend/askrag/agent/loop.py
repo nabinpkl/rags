@@ -302,11 +302,6 @@ def run_turn(
     tool_records: list[ToolCallRecord] = []
     # Token tiers and dollars both live in TurnCost (pricing.py): the provider's
     # own `usage.cost` when it reports one, config's rate table otherwise.
-    # Folding cache_creation into the full input rate is a deliberate
-    # approximation on the table path — Anthropic bills cache WRITES at ~1.25x
-    # input and config has no agent_usd_per_mtok_cache_write — the delta is
-    # sub-cent on a few k of system+tools tokens, negligible against the
-    # $0.50/day cap (D11).
     cost = TurnCost()
     stop_reason = StopReason.END_TURN
     final_text = ""

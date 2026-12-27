@@ -3453,3 +3453,34 @@ after it is written.
 **Revisit trigger:** the admin page is built; it should take over the marking.
 
 Spec updated: D11 (amendment 2026-12-27), §4c (repository layout).
+
+## 2026-12-27 — each model call is priced by its own prompt size (D3 amendment)
+
+**Context:** Haiku 5.5 bills a prompt over 100,000 tokens at five times the
+rate ($0.50 in, $2.50 out, $0.05 cache reads, $0.625 cache writes per MTok;
+platform.claude.com/docs/en/models/haiku-5-5/overview, read 2026-12-27). The
+2026-10-23 entry took the 80K per-message budget as proof no call gets there.
+It is not: eviction compares an estimate made with `cl100k_base`, without the
+system prompt and tool definitions, and never evicts the newest message. Such
+a call would have been recorded at a fifth of its cost, and D11's caps read
+that record. Cache writes were recorded at the plain input rate, 20% low.
+
+**Decision:** `TurnCost` keeps usage per call and applies the rate table to
+each. A call whose prompt (fresh, cache-written and cache-read tokens
+together) exceeds `agent_long_prompt_tokens` is priced from the
+`agent_long_usd_per_mtok_*` row throughout; cache writes have a rate in both
+rows. A provider-reported cost still wins, as before.
+
+**Alternatives rejected:** lowering the message budget until 100K is out of
+reach (it spends answer quality on a guess about the ratio between two
+tokenizers); counting tokens with the provider before each call (a round trip
+per step to learn what the response's `usage` says anyway).
+
+**Consequence:** the caps hold whatever the prompt size. Whether real turns
+cross 100K is not measured; `tokens_in` in `traces.db` is a turn's total, not
+a call's, so it cannot say.
+
+**Revisit trigger:** a model or price change; both rows and the threshold are
+in `config.py`.
+
+Spec updated: D3 (amendment 2026-12-27).

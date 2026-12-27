@@ -534,7 +534,7 @@ class FailingOnCall:
         self.calls += 1
         if self.calls == self.n:
             raise RuntimeError("provider overloaded")
-        return tool_use_response(f"t{self.calls}", tokens=(1_000_000, 0))
+        return tool_use_response(f"t{self.calls}", tokens=(50_000, 0))
 
 
 def test_a_turn_that_fails_midway_still_records_what_it_spent(tmp_path, monkeypatch):
@@ -547,9 +547,9 @@ def test_a_turn_that_fails_midway_still_records_what_it_spent(tmp_path, monkeypa
         )
 
     assert traces.message_count_for_session("s1", settings=settings) == 1
-    # Two billed calls of 1M input tokens each, at the table rate.
+    # Two billed calls of 50K input tokens each, at the table rate.
     assert traces.spend_today(settings=settings) == pytest.approx(
-        2 * settings.agent_usd_per_mtok_in
+        2 * 0.05 * settings.agent_usd_per_mtok_in
     )
 
 
