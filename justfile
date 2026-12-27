@@ -299,6 +299,10 @@ observe-alerts:
     #!/usr/bin/env bash
     set -euo pipefail
     set -a; . deploy/.env; set +a
+    # A host that keeps the webhook in a secret manager exports it here.
+    if [ -f deploy/private/alert-webhook.sh ]; then
+        . deploy/private/alert-webhook.sh
+    fi
     python3 deploy/observe_alerts.py
 
 # Re-seed the chroma volume from the host snapshot — run after a re-ingest

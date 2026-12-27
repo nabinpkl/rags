@@ -95,7 +95,9 @@ keeps 30 days and is not backed up. If it is down, questions are answered as
 usual and their traces are lost.
 
 `just observe-alerts` sends a message to `ASKRAG_ALERT_WEBHOOK_URL` when
-something fails, and when the day's spending passes 80% and 100% of its cap. It
+something fails, and when the day's spending passes 80% and 100% of its cap. To
+keep that address out of `deploy/.env`, export it from
+`deploy/private/alert-webhook.sh`, which the recipe sources when it exists. It
 cannot tell you the host is down, since it runs there: have something elsewhere
 request the home page every few minutes.
 
