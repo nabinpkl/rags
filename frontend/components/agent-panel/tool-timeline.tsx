@@ -1,21 +1,11 @@
 import { Check, Loader2, MousePointerClick, Wrench, X } from "lucide-react";
-import type { TimelineEntry } from "@/stores/agent-session-store";
+import { useTopicName } from "@/hooks/use-topic-name";
+import { describeStep } from "@/lib/agent-steps";
 import { cn } from "@/lib/utils";
+import type { TimelineEntry } from "@/stores/agent-session-store";
 
 interface ToolTimelineProps {
   entries: TimelineEntry[];
-}
-
-function callLabel(call: TimelineEntry["call"]): string | undefined {
-  return call.type === "ui_action" ? call.action : call.name;
-}
-
-function formatArgs(args: Record<string, unknown> | undefined): string {
-  if (!args) return "";
-  return Object.entries(args)
-    .filter(([key]) => key !== "action") // redundant with callLabel() for ui_action
-    .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
-    .join(" ");
 }
 
 /** The step's state as a glyph, with the word for screen readers. The glyph
@@ -45,20 +35,51 @@ function ResultMark({ result }: { result: TimelineEntry["result"] }) {
   );
 }
 
-/** Renders exactly what the stream carries: a tool's name + args resolving
- * to ok/error — nothing else (DECISIONS.md 2026-07-08). `tool_result_summary`
+interface StepTextProps {
+  entry: TimelineEntry;
+  topicName?: (code: string) => string;
+}
+
+function StepText({ entry, topicName }: StepTextProps) {
+  const words = describeStep(entry.call, topicName);
+  return (
+    <div className="min-w-0 flex-1 text-[13px] leading-snug">
+      <span
+        className={cn(
+          "font-medium",
+          entry.call.type === "ui_action" ? "text-machine-amber" : "text-machine-text",
+        )}
+      >
+        {entry.result?.ok ? words.done : words.doing}
+      </span>
+      {words.detail && (
+        <span className="text-machine-muted block break-words whitespace-pre-wrap">
+          {words.detail}
+        </span>
+      )}
+      {entry.result && !entry.result.ok && (
+        <span className="text-machine-rust block break-words">{entry.result.error ?? "error"}</span>
+      )}
+    </div>
+  );
+}
+
+/** A step about one topic. On its own so that only such a step asks for the
+ * topic's name. */
+function TopicStepText({ entry, code }: { entry: TimelineEntry; code: string }) {
+  const name = useTopicName(code);
+  return <StepText entry={entry} topicName={() => name} />;
+}
+
+/** The agent's steps in plain words (lib/agent-steps.ts), each resolving to
+ * ok/error and nothing else (DECISIONS.md 2026-07-08). `tool_result_summary`
  * never carries a content field, so there is nothing richer to show: no
  * chunk counts, no scores, no rows, no payloads.
  *
  * One bordered box for the whole run of steps, so a turn's work reads as one
  * object between the question and the answer. A step that drove the reader's
  * screen (`ui_action`) is marked amber with a pointer glyph: it changed what
- * the reader sees, which a search does not.
- *
- * Defensive, not exhaustive, on `entry.call.type`: parseSseEvent() already
- * drops any event type this file doesn't know about, but a future
- * tool_call/ui_action shape reaching this component unrecognized renders a
- * generic row instead of throwing (forward-compat, spec §31 acceptance). */
+ * the reader sees, which a search does not. */
 export function ToolTimeline({ entries }: ToolTimelineProps) {
   if (entries.length === 0) return null;
 
@@ -67,7 +88,7 @@ export function ToolTimeline({ entries }: ToolTimelineProps) {
       {entries.map((entry) => {
         const drivesUi = entry.call.type === "ui_action";
         const Kind = drivesUi ? MousePointerClick : Wrench;
-        const args = formatArgs(entry.call.args);
+        const topic = entry.call.args?.category;
         return (
           <li key={entry.id} className="flex items-start gap-2.5">
             <Kind
@@ -77,26 +98,11 @@ export function ToolTimeline({ entries }: ToolTimelineProps) {
               )}
               aria-hidden
             />
-            <div className="min-w-0 flex-1 font-mono text-[11.5px] leading-snug">
-              <span
-                className={cn(
-                  "font-semibold",
-                  drivesUi ? "text-machine-amber" : "text-machine-text",
-                )}
-              >
-                {callLabel(entry.call) ?? "unknown"}
-              </span>
-              {args && (
-                <span className="text-machine-muted block break-words whitespace-pre-wrap">
-                  {args}
-                </span>
-              )}
-              {entry.result && !entry.result.ok && (
-                <span className="text-machine-rust block break-words">
-                  {entry.result.error ?? "error"}
-                </span>
-              )}
-            </div>
+            {typeof topic === "string" ? (
+              <TopicStepText entry={entry} code={topic} />
+            ) : (
+              <StepText entry={entry} />
+            )}
             <span className="mt-0.5 shrink-0">
               <ResultMark result={entry.result} />
             </span>

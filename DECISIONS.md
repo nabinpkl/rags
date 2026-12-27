@@ -3719,3 +3719,25 @@ since they are the ones citing the work the reader picked.
 **Revisit trigger:** accounts, or anything kept that identifies a visitor.
 
 Spec updated: D11 (amendment), §4c tree, §7.
+
+## 2026-12-27 — the agent's steps read as words (amends 2026-07-08, #31)
+
+**Context:** the timeline printed the tool's name and arguments as the stream
+carries them: `search_corpus`, `query="robot arms" k=10`. The 2026-07-08 entry
+had the mockup use friendly labels, and the page never did.
+
+**Decision:** `lib/agent-steps.ts` turns each step into words: "Searched papers",
+then “robot arms” in Robotics, from 2025. The stream is unchanged, and so is the
+rule that a step shows no result. A step says it did the thing only once it
+worked; while it runs or when it fails it reads "Searching papers". Arguments
+that say nothing to a reader, such as how many passages to fetch, are left out.
+A topic shows its name, from the facets the list has already fetched. A test
+reads the backend's tool files, so a new tool without words fails it.
+
+**Alternatives rejected:** sending the words from the server (the wording is the
+page's, and recorded runs would need it too); paper titles in place of arXiv ids
+(one request per step, for a paper the answer already links).
+
+**Revisit trigger:** a tool whose arguments do not fit one line.
+
+Spec updated: §4c tree.

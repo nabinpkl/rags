@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { ToolTimeline } from "@/components/agent-panel/tool-timeline";
+import { fetchCatalogFacets } from "@/lib/api-client";
 import type { TimelineEntry } from "@/stores/agent-session-store";
+
+vi.mock("@/lib/api-client", () => ({ fetchCatalogFacets: vi.fn() }));
 
 describe("ToolTimeline", () => {
   it("renders tool_call and ui_action entries in order, resolved to ok/error only", () => {
@@ -25,11 +29,11 @@ describe("ToolTimeline", () => {
 
     const rows = screen.getAllByRole("listitem");
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("search_corpus");
+    expect(rows[0]).toHaveTextContent("Searched papers“chain of thought”");
     expect(rows[0]).toHaveTextContent("done");
-    // §6c: never a chunk count, score, row, or payload — only name/args/ok.
+    // §6c: never a chunk count, score, row, or payload — only the step and ok.
     expect(rows[0]).not.toHaveTextContent(/chunk|score/i);
-    expect(rows[1]).toHaveTextContent("open_paper");
+    expect(rows[1]).toHaveTextContent("Opening paper2401.00001");
     expect(rows[1]).toHaveTextContent("running"); // no paired result yet
   });
 
@@ -47,6 +51,8 @@ describe("ToolTimeline", () => {
       },
     ];
     render(<ToolTimeline entries={entries} />);
+    // A failed step never says it did the thing.
+    expect(screen.getByRole("listitem")).toHaveTextContent("Reading paper9999.99999");
     expect(screen.getByRole("listitem")).toHaveTextContent("no such paper");
     expect(screen.getByRole("listitem")).toHaveTextContent("failed");
   });
@@ -62,6 +68,34 @@ describe("ToolTimeline", () => {
 
     expect(() => render(<ToolTimeline entries={entries} />)).not.toThrow();
     expect(screen.getByRole("listitem")).toBeInTheDocument();
+  });
+
+  it("names a topic in words, and by its code until the name is known", async () => {
+    vi.mocked(fetchCatalogFacets).mockResolvedValue({
+      holdings: [],
+      categories: [{ value: "cs.RO", papers: 96, name: "Robotics" }],
+      months: [],
+      total: 96,
+      updated: "2026-10-17",
+    });
+    const entries: TimelineEntry[] = [
+      {
+        id: 1,
+        call: {
+          type: "ui_action",
+          action: "set_filters",
+          args: { action: "set_filters", category: "cs.RO" },
+        },
+        result: { type: "tool_result_summary", name: "drive_ui", ok: true, error: null },
+      },
+    ];
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToolTimeline entries={entries} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("listitem")).toHaveTextContent("Filtered the listcs.RO");
+    expect(await screen.findByText("Robotics")).toBeInTheDocument();
   });
 
   it("renders nothing for an empty timeline", () => {

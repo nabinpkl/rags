@@ -1836,7 +1836,7 @@ rags/
 │   │   │   └── cited-excerpts-pane.tsx # cited chunks only, display-capped per §6c; section nav + "PDF page N" anchors
 │   │   ├── agent-panel/
 │   │   │   ├── chat-panel.tsx       # message list + input; wires use-agent-stream to session store
-│   │   │   ├── tool-timeline.tsx    # live tool-call timeline rendered from SSE events (motion)
+│   │   │   ├── tool-timeline.tsx    # the agent's steps, live from SSE events, in the words of lib/agent-steps.ts
 │   │   │   ├── message-markdown.tsx # react-markdown + remark-gfm, raw HTML disabled (§6), verified-citation chips
 │   │   │   └── turn-notice.tsx      # why an answer is a recording, or did not come
 │   │   ├── shell/
@@ -1848,6 +1848,7 @@ rags/
 │   │   ├── api-client.ts            # typed fetch wrapper over generated types; single base-URL owner
 │   │   ├── api-types.gen.ts         # openapi-typescript output — GENERATED, never hand-edited
 │   │   ├── sse.ts                   # fetch-event-source wrapper; discriminated union mirroring sse_events.py
+│   │   ├── agent-steps.ts           # each tool call as words a reader knows; held to the backend's tools by its test
 │   │   ├── breakpoints.ts           # the md/lg thresholds JS needs, paired with the Tailwind classes (#83)
 │   │   ├── arxiv-links.ts           # the ONE place arxiv.org URLs are built — version-pinned (D9/§6b)
 │   │   └── utils.ts                 # cn() only (see naming rules)
