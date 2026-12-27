@@ -158,7 +158,9 @@ tracked as GitHub issues.
 - Deploy (#81): `just deploy` (compose up on loopback), plus `deploy-logs`,
   `deploy-down`, `deploy-reseed`, `deploy-showcase` (which recorded runs
   replay once the budget is spent; `just showcase` locally) and
-  `deploy/backup-traces.sh` (the run history, nightly). Runbook:
+  `deploy/backup-traces.sh` (the run history, nightly). Telemetry viewer (D15):
+  OpenObserve on loopback 5080 when `deploy/.env` sets `COMPOSE_PROFILES=observe`,
+  one trace per question; `just observe-alerts` sets its alerts. Runbook:
   `deploy/README.md`. How this host publishes the site is private: it lives in
   `deploy/private/` (gitignored), and nothing committed, no issue and no PR
   names it.

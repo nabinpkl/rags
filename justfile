@@ -293,6 +293,14 @@ deploy-logs *ARGS:
 deploy-showcase *ARGS:
     {{compose}} exec api python -m askrag.showcase {{ARGS}}
 
+# Run it again after changing the webhook: alerts are replaced, never doubled.
+# Set the telemetry viewer's two alerts (D15) and send a test message
+observe-alerts:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    set -a; . deploy/.env; set +a
+    python3 deploy/observe_alerts.py
+
 # Re-seed the chroma volume from the host snapshot — run after a re-ingest
 # (D12: refreshing prod = new snapshot + restart), NOT part of a normal deploy
 deploy-reseed:

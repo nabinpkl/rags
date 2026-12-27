@@ -68,6 +68,37 @@ docker run --rm -v askrag_traces:/state -v /tmp/traces.db:/in.db:ro alpine:3.22 
 just deploy
 ```
 
+## Watching it
+
+`docker compose ps` says whether each container is healthy, and `just
+deploy-logs` follows their output (Docker keeps the last 100 MB of each).
+
+To see what happens inside a question, turn on the telemetry viewer: uncomment
+the five settings under "telemetry viewer" in `deploy/.env` and `just deploy`.
+That adds OpenObserve on `http://127.0.0.1:5080` (user `viewer@askrag.local`).
+From another machine, forward the port first:
+
+```bash
+ssh -L 5080:127.0.0.1:5080 <host>
+```
+
+| Look at | For |
+|---|---|
+| Traces, then a trace's Thread tab | one question as a conversation: each step, tool call, answer, tokens and cost |
+| the same trace's Waterfall tab | where the time went, down to each search leg |
+| the same trace's View Logs | the traceback, when it failed |
+| AI Observability | all questions together: cost, errors, slowest calls, sessions |
+| Logs | questions turned away (`askrag_refusal` names the limit), degraded searches, errors |
+
+A trace's `askrag_run_id` finds the full record in the run history. The viewer
+keeps 30 days and is not backed up. If it is down, questions are answered as
+usual and their traces are lost.
+
+`just observe-alerts` sends a message to `ASKRAG_ALERT_WEBHOOK_URL` when
+something fails, and when the day's spending passes 80% and 100% of its cap. It
+cannot tell you the host is down, since it runs there: have something elsewhere
+request the home page every few minutes.
+
 ## Publishing it
 
 Put any HTTPS reverse proxy in front of the loopback port. Host-specific

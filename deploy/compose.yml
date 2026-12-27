@@ -9,6 +9,14 @@
 
 name: askrag
 
+# Docker keeps a container's output forever unless told otherwise, and the API
+# writes a line per request and per span.
+x-bounded-logs: &bounded-logs
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
 services:
   # Chroma's PersistentClient writes to its own sqlite on open (verified
   # 2026-08-11: `attempt to write a readonly database` against a ro dir), so
@@ -58,6 +66,10 @@ services:
       ASKRAG_GLOBAL_DAILY_SPEND_CAP_USD: ${ASKRAG_GLOBAL_DAILY_SPEND_CAP_USD:-0.50}
       ASKRAG_IP_DAILY_SPEND_CAP_USD: ${ASKRAG_IP_DAILY_SPEND_CAP_USD:-0.10}
       ASKRAG_LOG_LEVEL: ${ASKRAG_LOG_LEVEL:-INFO}
+      # Where traces and logs go besides stdout (D15); empty is nowhere. The
+      # viewer below is one such place, and any other OTLP endpoint works.
+      ASKRAG_OTLP_ENDPOINT: ${ASKRAG_OTLP_ENDPOINT:-}
+      ASKRAG_OTLP_AUTHORIZATION: ${ASKRAG_OTLP_AUTHORIZATION:-}
       # Caddy and the bridge gateway, whose X-Forwarded-For entries the
       # per-IP budget believes (askrag/api/client_ip.py). Tied to the subnet
       # under `networks:` below; change both together.
@@ -88,6 +100,7 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+    logging: *bounded-logs
     restart: unless-stopped
 
   web:
@@ -130,6 +143,71 @@ services:
       # The paper map (D20), read-only. Caddy serves three files from it and
       # 404s the rest, so the vector cache in the same directory stays private.
       - ${ASKRAG_CORPUS_HOST_DIR:-../corpus}/paper-map:/srv/paper-map:ro
+    logging: *bounded-logs
+    restart: unless-stopped
+
+  # --- the telemetry viewer (D15), only with COMPOSE_PROFILES=observe ----------
+  # Nothing depends on it: with it down the API drops spans and answers as usual.
+  # Its image has no shell and runs as our own uid, so the volume's owner is set
+  # first.
+  observe-volume:
+    image: alpine@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce # alpine:3.22
+    profiles: [observe]
+    command: chown 10001:10001 /data
+    network_mode: none
+    volumes:
+      - observe:/data
+    restart: "no"
+
+  openobserve:
+    image: openobserve/openobserve:v1.3.0@sha256:8a7a4e2ea1b7e5ca8b38291e16921ac6c141c2f7370ce45b00e0eb8225c048b9
+    profiles: [observe]
+    depends_on:
+      observe-volume:
+        condition: service_completed_successfully
+    environment:
+      ZO_DATA_DIR: /data
+      ZO_ROOT_USER_EMAIL: viewer@askrag.local
+      ZO_ROOT_USER_PASSWORD: ${ASKRAG_OBSERVE_PASSWORD:-}
+      # What the API signs in with. It can add data and nothing else.
+      ZO_ROOT_USER_TOKEN: ${ASKRAG_OBSERVE_TOKEN:-}
+      # The default is ten years.
+      ZO_COMPACT_DATA_RETENTION_DAYS: "30"
+      # It refuses to start under 1 GB unless its caches are told to share less.
+      # Measured 2026-12-27 with these settings: 490 MB in use, 555 MB at most,
+      # holding 156,000 spans and 48,000 log lines.
+      ZO_MEMORY_BUDGET_PERCENT: "90"
+      ZO_MEMORY_RATIO_MEMTABLE: "40"
+      ZO_MEMORY_RATIO_DATAFUSION_POOL: "60"
+      # A second copy of files that are already local, up to half the free disk.
+      ZO_DISK_CACHE_ENABLED: "false"
+      # No calls home and no downloads. Cost comes with each span, from our own
+      # accounting, so it needs no price list.
+      ZO_TELEMETRY: "false"
+      ZO_MMDB_DISABLE_DOWNLOAD: "true"
+      ZO_MODEL_PRICING_ENABLED: "false"
+    volumes:
+      - observe:/data
+    # The gateway has no route here (Caddyfile); this is the only way in.
+    ports:
+      - "127.0.0.1:${ASKRAG_OBSERVE_PORT:-5080}:5080"
+    healthcheck:
+      test: ["CMD", "/openobserve", "node", "status"]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    user: "10001:10001"
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1.5
+    logging: *bounded-logs
     restart: unless-stopped
 
 networks:
@@ -148,3 +226,5 @@ volumes:
   chroma:
   # Spend, sessions, traces — survives redeploys; backed up by #37's backup.sh.
   traces:
+  # Spans and logs, 30 days of them. Not backed up: traces.db is the record.
+  observe:
