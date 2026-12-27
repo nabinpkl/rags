@@ -3748,10 +3748,9 @@ Spec updated: §4c tree.
 per step, and every step but the page actions had the same wrench. The owner
 asked for titles, and for an icon per kind of step.
 
-**Decision:** a step about a paper shows its title, from the request the reader
-makes when it opens that paper (`use-paper-detail.ts`), so each paper is asked
-for once and opening it later costs nothing more. It is our own API, never
-arxiv.org. A paper we do not hold keeps its number. `describeStep` returns the
+**Decision:** a step about a paper shows its title, from the paper's record on
+our own API (`use-paper-detail.ts`), never from arxiv.org. The record is kept for
+the visit, so each paper is asked for once. A paper we do not hold keeps its number. `describeStep` returns the
 icon with the words, and the test that holds the words to the backend's tools
 also holds each kind to an icon no other kind uses.
 
@@ -3763,3 +3762,36 @@ up, and recorded runs would need it too).
 **Revisit trigger:** turns that touch so many papers that the requests show.
 
 Spec updated: no.
+
+## 2026-12-27 — an answer names a paper in words, and the page checks the name (amends 2026-07-08)
+
+**Context:** links in an answer showed arXiv numbers. Putting the title in place
+of each number does not work by itself: most answers already say "DARTree
+(2608.13524)" or give a table a Title column, so the paper would be named twice.
+
+**Decision:** the agent is asked to name a paper as a link to its id,
+`[DARTree](2608.13524)`, with words from the paper's own title. The page
+(`lib/paper-mentions.ts`) shows those words only when the title holds them, and
+the title itself otherwise, so an answer cannot put another paper's name on a
+link. A number written as text becomes the title, unless the answer already
+names the paper; then it stays a number. That covers recorded answers, which
+were written before this.
+
+A link is still made only for a verified id. `answer_guard.py` now knows the
+linked form: when the id was never retrieved, the words stay and the removal
+notice follows them, where before it would have landed inside the address. Ids
+are found in the parsed markdown and no longer in the raw text, so one inside a
+link or inside code is never rewritten.
+
+Tables in an answer got borders and spacing, and scroll inside the panel when
+they are too wide, because titles take more room than numbers.
+
+**Alternatives rejected:** titles from the page alone (names papers twice);
+trusting the agent's words (a hostile paper could ask for a better-known name).
+
+**Consequence:** measured on three real questions, the agent wrote no number as
+text and one name that was not the paper's, which the page replaced.
+
+**Revisit trigger:** a different agent model, or numbers returning to answers.
+
+Spec updated: §4c tree.

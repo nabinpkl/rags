@@ -44,6 +44,10 @@ _logger = logging.getLogger(__name__)
 # scope for the same reason extract_citations.py excludes them: the corpus is
 # new-style only, so an old-style id can never be one this turn retrieved.
 _ID_IN_TEXT = re.compile(r"(?<![\w.])(\d{4}\.\d{4,5})(v\d+)?(?![\d])")
+# `[DARTree](2608.13524)`, the form the agent is asked for, with whatever else
+# an address might hold around the id.
+_LINKED_ID = re.compile(r"\[([^\[\]]*)\]\([^()\s]*?(\d{4}\.\d{4,5})(?!\d)[^()\s]*\)")
+_REMOVED = "[citation removed: not retrieved in this conversation]"
 _WORD = re.compile(r"\w+")
 _TAKES_A_PAPER_ID = frozenset({"read_paper", "query_metadata", "drive_ui"})
 
@@ -329,17 +333,23 @@ def harden(
     allowed = retrieved_paper_ids(tool_calls)
     stripped: list[str] = []
 
-    def _check(match: re.Match[str]) -> str:
-        arxiv_id = match.group(1)
+    def _refused(arxiv_id: str) -> bool:
         if arxiv_id in allowed:
-            return match.group(0)
+            return False
         if arxiv_id not in stripped:
             stripped.append(arxiv_id)
-        return "[citation removed: not retrieved in this conversation]"
+        return True
 
-    result = replace(
-        quoted, text=_ID_IN_TEXT.sub(_check, quoted.text), stripped_ids=tuple(stripped)
-    )
+    def _check_link(match: re.Match[str]) -> str:
+        # The notice in place of the address would leave broken markup, so the
+        # link goes and its words stay.
+        return f"{match[1]} {_REMOVED}" if _refused(match[2]) else match[0]
+
+    def _check(match: re.Match[str]) -> str:
+        return _REMOVED if _refused(match[1]) else match[0]
+
+    checked = _ID_IN_TEXT.sub(_check, _LINKED_ID.sub(_check_link, quoted.text))
+    result = replace(quoted, text=checked, stripped_ids=tuple(stripped))
     if result.changed:
         _logger.warning("askrag.api.answer_guard: hardened an answer", extra=result.removed)
     return result

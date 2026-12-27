@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, type ReactNode } from "react";
+import { createContext, useContext, useMemo } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+
+import { usePaperDetail } from "@/hooks/use-paper-detail";
+import { CITATION_SCHEME, paperLinkText, remarkPaperLinks } from "@/lib/paper-mentions";
 
 /** Where a paper named in an answer opens. The page decides, as it does for a
  * list's cards: the demo opens it in place, beside the chat. */
@@ -21,35 +24,29 @@ interface MessageMarkdownProps {
   paperLink: PaperLink;
 }
 
-const ARXIV_ID_PATTERN = /\b(\d{4}\.\d{4,5})(v\d+)?\b/g;
-const CITATION_SCHEME = "citation:";
+/** The answer a link sits in, for `paperLinkText`. A context, because the
+ * renderers below must not change with each piece of text that arrives. */
+const AnswerText = createContext("");
 
-/** Rewrites a VERIFIED arXiv id into a markdown link the `a` override below
- * turns into a citation chip. An unverified id is left as plain text —
- * ReactMarkdown never HTML-parses it, so it renders inert by construction,
- * exactly like every other word in the answer (DECISIONS.md 2026-07-08). */
-function linkifyVerifiedCitations(text: string, verifiedPaperIds: ReadonlySet<string>): string {
-  return text.replace(ARXIV_ID_PATTERN, (match, id: string) =>
-    verifiedPaperIds.has(id) ? `[${match}](${CITATION_SCHEME}${id})` : match,
-  );
-}
-
-function CitationChip({
+function CitationLink({
   paperId,
+  words,
   paperLink: { href, newTab, onOpen },
-  children,
 }: {
   paperId: string;
+  words: string;
   paperLink: PaperLink;
-  children: ReactNode;
 }) {
+  const answer = useContext(AnswerText);
+  const title = usePaperDetail(paperId).data?.title;
   return (
     <Link
       href={href(paperId)}
+      title={title}
       {...(newTab ? { target: "_blank", rel: "noopener noreferrer" } : { onClick: onOpen })}
-      className="border-machine-accent/40 bg-machine-accent/10 text-machine-accent hover:bg-machine-accent/20 inline-block rounded border px-1 font-mono text-[11px] leading-normal"
+      className="text-machine-accent decoration-machine-accent/40 hover:decoration-machine-accent font-medium break-words underline underline-offset-2 transition-colors motion-reduce:transition-none"
     >
-      {children}
+      {paperLinkText({ id: paperId, words, title, answer })}
     </Link>
   );
 }
@@ -69,6 +66,21 @@ const BLOCKS: Components = {
   strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
   code: ({ children }) => (
     <code className="bg-machine-2 rounded px-1 py-px font-mono text-[12.5px]">{children}</code>
+  ),
+  // Fits the panel when it can, and scrolls in place when it has too many
+  // columns, so the conversation itself never moves sideways.
+  table: ({ children }) => (
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full border-collapse text-left text-[13px] leading-snug">
+        {children}
+      </table>
+    </div>
+  ),
+  th: ({ children }) => (
+    <th className="border-machine-line border-b py-1.5 pr-3 font-semibold last:pr-0">{children}</th>
+  ),
+  td: ({ children }) => (
+    <td className="border-machine-line border-b py-1.5 pr-3 align-top last:pr-0">{children}</td>
   ),
   h1: ({ children }) => <p className="mt-4 font-semibold first:mt-0">{children}</p>,
   h2: ({ children }) => <p className="mt-4 font-semibold first:mt-0">{children}</p>,
@@ -101,14 +113,17 @@ export function MessageMarkdown({ text, verifiedPaperIds, paperLink }: MessageMa
       ...BLOCKS,
       a: ({ href, children }) =>
         href?.startsWith(CITATION_SCHEME) ? (
-          <CitationChip paperId={href.slice(CITATION_SCHEME.length)} paperLink={paperLink}>
-            {children}
-          </CitationChip>
+          <CitationLink
+            paperId={href.slice(CITATION_SCHEME.length)}
+            words={typeof children === "string" ? children : ""}
+            paperLink={paperLink}
+          />
         ) : (
           // Any other link the answer text happens to contain (e.g. a URL
           // quoted from untrusted, fenced corpus content, §5/§6) renders as
-          // plain text: no link askRAG didn't construct itself.
-          <span>{children}</span>
+          // plain text: no link askRAG didn't construct itself. It may break
+          // anywhere, or one long address would set the width of a table.
+          <span className="[overflow-wrap:anywhere]">{children}</span>
         ),
     }),
     [paperLink],
@@ -116,14 +131,16 @@ export function MessageMarkdown({ text, verifiedPaperIds, paperLink }: MessageMa
 
   return (
     <div className="text-machine-text text-[14px] leading-relaxed">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        skipHtml
-        urlTransform={(url) => citationUrlTransform(url, verifiedPaperIds)}
-        components={components}
-      >
-        {linkifyVerifiedCitations(text, verifiedPaperIds)}
-      </ReactMarkdown>
+      <AnswerText value={text}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm, [remarkPaperLinks, verifiedPaperIds]]}
+          skipHtml
+          urlTransform={(url) => citationUrlTransform(url, verifiedPaperIds)}
+          components={components}
+        >
+          {text}
+        </ReactMarkdown>
+      </AnswerText>
       {/* §6c: every answer carries this label, unconditionally. */}
       <div className="text-machine-muted mt-3 font-mono text-[9.5px] tracking-wide uppercase">
         AI-generated

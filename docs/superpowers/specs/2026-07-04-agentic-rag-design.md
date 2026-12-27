@@ -1837,7 +1837,7 @@ rags/
 │   │   ├── agent-panel/
 │   │   │   ├── chat-panel.tsx       # message list + input; wires use-agent-stream to session store
 │   │   │   ├── tool-timeline.tsx    # the agent's steps, live from SSE events, in the words of lib/agent-steps.ts
-│   │   │   ├── message-markdown.tsx # react-markdown + remark-gfm, raw HTML disabled (§6), verified-citation chips
+│   │   │   ├── message-markdown.tsx # react-markdown + remark-gfm, raw HTML disabled (§6), links to verified papers
 │   │   │   └── turn-notice.tsx      # why an answer is a recording, or did not come
 │   │   ├── shell/
 │   │   │   ├── drawer-panel.tsx     # docked column at/above a breakpoint, slide-over drawer below (#83); one element, one child instance
@@ -1849,6 +1849,7 @@ rags/
 │   │   ├── api-types.gen.ts         # openapi-typescript output — GENERATED, never hand-edited
 │   │   ├── sse.ts                   # fetch-event-source wrapper; discriminated union mirroring sse_events.py
 │   │   ├── agent-steps.ts           # each tool call as words a reader knows; held to the backend's tools by its test
+│   │   ├── paper-mentions.ts        # papers named in an answer: which become links, and in what words
 │   │   ├── breakpoints.ts           # the md/lg thresholds JS needs, paired with the Tailwind classes (#83)
 │   │   ├── arxiv-links.ts           # the ONE place arxiv.org URLs are built — version-pinned (D9/§6b)
 │   │   └── utils.ts                 # cn() only (see naming rules)
@@ -1862,7 +1863,7 @@ rags/
 │   │   └── use-agent-stream.ts      # POST /api/chat via lib/sse.ts → dispatches events into stores
 │   └── tests/
 │       ├── tool-timeline.test.tsx   # events render in order; unknown event types don't crash
-│       ├── message-markdown.test.tsx # raw HTML is stripped; citation chips only for verified ids
+│       ├── message-markdown.test.tsx # raw HTML is stripped; links only for verified ids
 │       └── viewer-store.test.ts     # drive_ui actions mutate store + URL symmetrically
 ├── deploy/
 │   ├── compose.yml                  # api + caddy services; corpus artifacts mounted ro; sandbox spawned ad-hoc (not a service)

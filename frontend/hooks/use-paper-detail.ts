@@ -17,6 +17,9 @@ export function usePaperDetail(paperId: string | null, chunkIds: readonly string
     queryKey: ["paper-detail", paperId, chunksParam ?? null],
     queryFn: () => fetchPaperDetail(paperId as string, { chunks: chunksParam }),
     enabled: paperId !== null,
+    // A paper's record changes only when the site is deployed. An answer names
+    // the same papers many times over, and each mention asks for the title.
+    staleTime: Infinity,
     // A 404 means this paper is not in the corpus, which is a fact, not a
     // fault — and use-viewer-paper.ts waits on this query settling before it
     // looks anywhere else.

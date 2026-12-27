@@ -3,14 +3,35 @@
 // the composer and never submit — a turn costs money against the D11 caps,
 // so spending one must always be the visitor's own keypress.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render as renderPlain, screen, within } from "@testing-library/react";
+import type { ReactElement, ReactNode } from "react";
 import { ChatPanel } from "@/components/agent-panel/chat-panel";
+import { ApiError } from "@/lib/api-client";
 import { useAgentSessionStore } from "@/stores/agent-session-store";
 
 const ask = vi.fn();
 vi.mock("@/hooks/use-agent-stream", () => ({
   useAgentStream: () => ({ ask }),
 }));
+
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/api-client")>();
+  return {
+    ...real,
+    fetchPaperDetail: vi.fn(async (id: string) => {
+      throw new ApiError(`/api/papers/${id}`, 404);
+    }),
+  };
+});
+
+function render(ui: ReactElement) {
+  const client = new QueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return renderPlain(ui, { wrapper });
+}
 
 beforeEach(() => {
   useAgentSessionStore.getState().reset();

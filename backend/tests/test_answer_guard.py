@@ -42,6 +42,12 @@ def _sources(text: str = SOURCE, paper_id: str = "2505.09388") -> dict[str, list
     return {paper_id: [text]}
 
 
+def harden_one(text: str, *calls: ToolCallRecord) -> answer_guard.HardenedAnswer:
+    return answer_guard.harden(
+        text, tool_calls=calls, sources={}, settings=SETTINGS, budget=QuoteBudget()
+    )
+
+
 # --- citation verification ------------------------------------------------
 
 
@@ -111,6 +117,34 @@ def test_versioned_and_prefixed_forms_of_a_retrieved_id_survive():
 
 
 # --- §6c row 4: verbatim quote caps ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["2401.99999", "2401.99999v2", "arXiv:2401.99999", "https://arxiv.org/abs/2401.99999"],
+)
+def test_a_name_linked_to_an_id_the_turn_never_retrieved_loses_the_link(target):
+    """The name stays as the words it is. The removal notice cannot sit where
+    the link's address was: the reader would see broken markup."""
+    result = harden_one(f"As [Attention Is All You Need]({target}) shows, it scales.")
+    assert result.text == (
+        "As Attention Is All You Need [citation removed: not retrieved in this conversation]"
+        " shows, it scales."
+    )
+    assert result.stripped_ids == ("2401.99999",)
+
+
+def test_a_name_linked_to_a_retrieved_paper_is_left_alone():
+    text = "[DARTree](2608.13524) (Methodology, p. 4) drafts a tree."
+    call = _call("read_paper", {"paper_id": "2608.13524"})
+    assert harden_one(text, call).text == text
+
+
+def test_an_id_hidden_in_the_name_of_an_allowed_link_is_still_checked():
+    call = _call("read_paper", {"paper_id": "2608.13524"})
+    result = harden_one("[arXiv 2401.99999](2608.13524) agrees.", call)
+    assert "2401.99999" not in result.text
+    assert result.stripped_ids == ("2401.99999",)
 
 
 def test_a_verbatim_run_over_the_word_cap_is_truncated():
