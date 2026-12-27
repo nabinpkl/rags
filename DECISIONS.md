@@ -49,46 +49,32 @@ re-extraction.
 
 **Spec updated:** yes, D17 and D19 amendments (2026-10-11).
 
-## 2026-10-10 — the public site is a Cloudflare tunnel sidecar
+## 2026-10-10 — the public site is the same stack behind a proxy in front
 
 **Context:** D13 planned the public deployment (#37) as a Caddy site block
-with auto-TLS behind Cloudflare DNS. The host it runs on already serves
-several other projects publicly, each through a remotely-managed Cloudflare
-tunnel run as a container in its own compose file, and opens no inbound
-web ports.
+with auto-TLS, which means opening web ports on a box that runs other things.
 
-**Decision:** a `tunnel` service in `deploy/compose.yml`
-(`cloudflare/cloudflared:2026.9.1`, read-only, no capabilities) under the
-`public` profile, routed in Cloudflare to `http://web:8080` for
-`rag.nabin.org`. `just deploy` turns the profile on when
-`CLOUDFLARE_TUNNEL_TOKEN` is set, so reseeds and redeploys keep the public
-site up; `deploy-down`, `deploy-logs` and `deploy-reseed` name the profile so
-they reach the tunnel. Caddy's `trusted_proxies` widens from the bridge
-gateway to the compose subnet, the range the API already trusts, because the
-tunnel's container address is dynamic.
+**Decision:** the gateway (Caddy) keeps listening on loopback with
+`auto_https off`, and TLS terminates in front of it. Whatever publishes the
+port is host configuration, not part of the stack. Caddy's `trusted_proxies`
+widens to the compose subnet, the range the API already trusts.
 
 **Alternatives rejected:** Caddy auto-TLS (opens 80/443 on a shared box);
-host `cloudflared` pointed at `127.0.0.1:8420` (config outside the repo and
-unlike every other service here); pinning the tunnel's address to trust one
-IP (needs an `ip_range` change that forces the network to be recreated, to
-guard a bridge only our own services join); a required `:?` token
-(compose interpolates profiled services too, so tailnet-only deploys would
-fail).
+trusting one fixed proxy address (needs the network recreated, to guard a
+bridge only our own services join).
 
-**Consequence:** Cloudflare settings the site depends on (scoped Rocket
-Loader/Email Obfuscation/analytics off, the `/api/*` cache rule, the rate
-limit) live in the dashboard, listed in `deploy/README.md`, not in the repo.
+**Consequence:** what the site needs from the proxy in front (TLS, the
+visitor's address, caching, rate limits) is a list in `deploy/README.md`.
 Anything that joins the compose network can vouch for a client address.
 
-**Revisit when:** the stack moves off this host, a service that relays
-untrusted traffic joins the compose network, or Cloudflare's free tier stops
-covering the rules above.
+**Revisit when:** the stack moves to another host, or a service that relays
+untrusted traffic joins the compose network.
 
-**Spec updated:** yes, D13 amendment (2026-10-10, Cloudflare tunnel).
+**Spec updated:** yes, D13 amendment (2026-10-10, public ingress).
 
 ## 2026-10-10 — the public site can run without the agent; API reads are cacheable
 
-**Context:** the site is going public through a Cloudflare tunnel before the
+**Context:** the site is going public before the
 agent is ready to face anonymous traffic. The rest of the site (catalog,
 citations, trends, benchmarks, the reader) stands on its own. A review also
 found that every `/api` GET reran ~1 s queries per view with nothing a shared
@@ -139,9 +125,8 @@ A turn that raised midway recorded nothing, so its billed calls were invisible
 to every cap. `question` had no length limit.
 **Decision:** (1) the per-IP key is the rightmost X-Forwarded-For entry not
 belonging to a trusted proxy (`trusted_proxy_cidrs`, the compose subnet in
-deploy); Caddy trusts the bridge gateway that tailscale serve arrives through,
-and tailscale serve sets the header rather than appending, so a client cannot
-seed it. (2) At most `chat_max_concurrent_turns` (4) live turns per process; a
+deploy); Caddy trusts only the proxy in front of it, which reports the address
+it saw, so a client cannot seed it. (2) At most `chat_max_concurrent_turns` (4) live turns per process; a
 full house is a 503 with Retry-After, not a 429, which the frontend reads as a
 capped session. (3) At most `max_tool_calls_per_step` (4) tool calls run per
 model response; the rest get an error result. (4) A per-call timeout of
@@ -721,7 +706,7 @@ Spec updated: §4b stack table, §4c frontend tree.
 
 ## 2026-08-13 — Responsive shell: one element that docks or drawers, never two mounted copies (#83, owner directive)
 
-**Context:** #81 put the app on the tailnet, where it gets opened from a
+**Context:** #81 deployed the app, and it gets opened from a
 phone. The three-pane layout (facet rail | corpus | agent) had no narrow
 story: the 216px rail took over half a 390px screen, the table's four fixed
 columns (266px) left ~120px for a title, and the agent panel — the point of
@@ -779,7 +764,7 @@ breakpoints).
 
 ## 2026-08-11 — Turn cost comes from the provider when the provider reports it (#81, owner directive)
 
-**Context:** the tailnet deployment routes the agent through OpenRouter's cheap
+**Context:** the private deployment routes the agent through OpenRouter's cheap
 smoke model, but the ledger prices every turn from `config.py`'s
 `agent_usd_per_mtok_*` — Haiku's rates (D3). Measured on the deployed box: a
 turn billed $0.0039 was logged as $0.0621, ~16x over. Three verification
@@ -828,35 +813,25 @@ Spec updated: §7 cost model (amendment 2026-08-11).
 
 ---
 
-## 2026-08-11 — Tailnet-first deployment: same compose, loopback ingress fronted by tailscaled (#81, owner directive)
+## 2026-08-11 — Private deployment first: same compose, loopback gateway (#81, owner directive)
 
-**Context:** owner directive — containerize backend + frontend and make the
-stack reachable over the tailnet. #37 (public VPS, Cloudflare, backups, admin)
-stays open and unblocked-by-this; what was missing is any deployable artifact at
-all. The box already runs `tailscaled` with five other services published via
-`tailscale serve`.
+**Context:** owner directive: containerize backend + frontend and run the
+stack privately before it goes public. #37 (public VPS, backups, admin) stays
+open and unblocked by this; what was missing is any deployable artifact at all.
 
 **Decision:** build the `deploy/` artifacts D13 always called for (compose,
-Caddyfile, `.env.example`, plus a Dockerfile per service), and make **ingress
-mode** the only thing that differs between tailnet and public. Caddy publishes
-on `127.0.0.1:${ASKRAG_INGRESS_PORT}` and nothing else; `just deploy-tailnet`
-runs `tailscale serve` on the host, which terminates tailnet TLS and proxies to
-that loopback port. No auth layer, no public DNS, no Cloudflare — the tailnet
-*is* the access control, which is exactly why it is the right first target for a
-budget-capped anonymous-by-design agent endpoint.
+Caddyfile, `.env.example`, plus a Dockerfile per service). Caddy publishes on
+`127.0.0.1:${ASKRAG_INGRESS_PORT}` and nothing else, so how that port reaches
+people is the only thing that differs between the private and the public
+deployment. Private access is the access control, which makes it the right
+first target for a budget-capped anonymous-by-design agent endpoint.
 
-**Alternatives rejected:** *Tailscale sidecar container* (its own tailnet node
-and MagicDNS name, and `docker compose up` would be the entire deploy — but it
-needs a minted auth key + state volume, and this box's convention is already
-host-level `serve`; revisit if the stack moves to a host without tailscaled);
-*bind Caddy straight to the tailnet IP* (simplest, but plain HTTP and no
-MagicDNS cert); *public deploy now* (that is #37, and it wants the compliance +
-self-attack checklist in #38 done first).
+**Alternatives rejected:** *binding Caddy to a routable address* (plain HTTP,
+and one more listener to guard); *public deploy now* (that is #37, and it
+wants the compliance + self-attack checklist in #38 done first).
 
-**Consequence:** the deployment is host-coupled — one step (`tailscale serve`)
-lives outside compose, and it needs the tailscale operator or sudo. `just
-deploy-tailnet` / `deploy-tailnet-off` wrap it; the runbook is `deploy/README.md`.
-Ingress mode is the single diff #37 has to change.
+**Consequence:** publishing the port is a step outside compose. The runbook is
+`deploy/README.md`.
 
 Spec updated: D13 amendment 2026-08-11 + §4c `deploy/` tree.
 
@@ -2281,7 +2256,7 @@ spend is at/over a cap, so no *sequence* of requests overshoots by more than
 one request's cost. Accept the concurrent overshoot as bounded by
 `(in-flight request count) × (per-message cost cap)` on top of the $0.50/day
 global cap. This preserves D11's ~$15/mo ceiling intent, especially behind
-Cloudflare rate-limiting; per-request cost is itself capped by the per-message
+an edge rate limit; per-request cost is itself capped by the per-message
 token budget, so the bound is small.
 **Alternatives rejected:** pre-flight reservation (option 2) — cost is unknown
 pre-flight, so it must estimate worst case, pessimistically denying legit
@@ -2764,8 +2739,8 @@ removed without a redirect.
 **Consequence:** a visitor lands on papers, not on a claim; the agent is still
 entered from a claim on Citations. Old `/papers` links 404.
 
-**Revisit when:** the site goes public and `/papers` links exist outside the
-tailnet (then add one Caddy redirect), or visitors are found not to reach
+**Revisit when:** the site goes public and `/papers` links exist in the
+wild (then add one Caddy redirect), or visitors are found not to reach
 Citations from the rail.
 
 **Spec updated:** yes, §4c decision 2 amendment (2026-10-02), and the
@@ -2842,7 +2817,7 @@ enough that the intervals separate.
 
 **Context:** the account's OpenRouter allowlist now holds Muse Spark 1.3
 Contributor, Space Bunny Alpha, gpt-oss-120b and the embedding model, plus
-MiMo V2.6 Flash on the owner's pick. DeepSeek V4 Flash (the tailnet agent) and
+MiMo V2.6 Flash on the owner's pick. DeepSeek V4 Flash (the private demo's agent) and
 GLM 5.3 Flash (the golden drafter) both return 404 behind the guardrail, so
 the deployed agent could no longer answer.
 
@@ -3388,7 +3363,7 @@ without thinking below Haiku 4.5 on tool use, which would justify
 
 ## 2026-10-23 — an IPv6 visitor's per-IP budget keys on their /64
 
-**Context:** a packet capture behind the Cloudflare tunnel showed visitors
+**Context:** a packet capture on the live site showed visitors
 arriving over IPv6, and `traces.hash_ip` hashed the full address. An ISP
 hands each subscriber at least a /64 and every address in it is theirs, so a
 visitor could rotate addresses and get a fresh $0.10 per-IP allowance (D11)

@@ -23,7 +23,7 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("aws_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("google_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}")),
     ("tailscale_key", re.compile(r"\btskey-[A-Za-z0-9-]{20,}")),
-    # JWTs and base64 JSON blobs (a Cloudflare tunnel token is one).
+    # JWTs and base64 JSON blobs.
     ("token", re.compile(r"\beyJ[A-Za-z0-9+/=_-]{30,}(?:\.[A-Za-z0-9+/=_-]{10,}){0,2}")),
     ("bearer", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}")),
     (

@@ -1,9 +1,7 @@
 # askRAG ingress (D13). One origin: static export at /, FastAPI under /api.
 #
-# TLS is deliberately absent here. In the tailnet deployment (issue #81) the
-# host's tailscaled terminates HTTPS with a tailnet cert and proxies to this
-# port on loopback; in the public one Cloudflare terminates it at the edge and
-# a tunnel container carries the request to this listener (compose.yml).
+# TLS is deliberately absent here: whatever publishes this port terminates
+# HTTPS and forwards plain HTTP to this listener.
 
 {
 	admin off
@@ -12,18 +10,14 @@
 		format json
 	}
 	# The per-IP budget (D11) needs the visitor's address at the API. Only
-	# the hop in front of us may vouch for one, and both fronts sit on the
-	# compose subnet: tailscale serve reaches the published loopback port
-	# through the bridge gateway (.1) and SETS X-Forwarded-For to the tailnet
-	# source; the Cloudflare tunnel container dials web directly and passes
-	# on the edge's X-Forwarded-For, which ends with the address Cloudflare
-	# saw (anything a client pre-seeded sits to its left). Trusted, Caddy
-	# keeps that list and appends the hop, so the API's rightmost-untrusted
-	# rule (client_ip.py) lands on the visitor; untrusted, Caddy would
-	# replace it with the hop and every visitor would share one cap. The
-	# whole subnet, not the tunnel's address: its address is dynamic, only
-	# our own services are on this bridge, and the API already trusts the
-	# same range (ASKRAG_TRUSTED_PROXY_CIDRS).
+	# the hop in front of us may vouch for one, and it always arrives from
+	# the compose subnet. It must append the address it saw to
+	# X-Forwarded-For, or set the header to it; anything a client pre-seeded
+	# then sits to the left. Trusted, Caddy keeps that list and appends the
+	# hop, so the API's rightmost-untrusted rule (client_ip.py) lands on the
+	# visitor; untrusted, Caddy would replace it with the hop and every
+	# visitor would share one cap. Only our own services are on this subnet,
+	# and the API trusts the same range (ASKRAG_TRUSTED_PROXY_CIDRS).
 	servers {
 		trusted_proxies static 10.120.0.0/24
 	}

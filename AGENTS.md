@@ -155,10 +155,10 @@ tracked as GitHub issues.
   researched. RAG questions beyond the store (corpus size, document types,
   graph, visual and cache variants) collect the same way in
   `docs/rag-at-scale/README.md`.
-- Deploy (#81): `just deploy` (compose up on loopback, plus the Cloudflare
-  tunnel for rag.nabin.org when `deploy/.env` has its token), `just
-  deploy-tailnet` (tailscaled), plus `deploy-logs`, `deploy-down`,
-  `deploy-reseed`, `deploy-public-off`. Runbook: `deploy/README.md`.
+- Deploy (#81): `just deploy` (compose up on loopback), plus `deploy-logs`,
+  `deploy-down`, `deploy-reseed`. Runbook: `deploy/README.md`. How this host
+  publishes the site is private: it lives in `deploy/private/` (gitignored),
+  and nothing committed, no issue and no PR names it.
   <!-- Update this section as recipes land; wrong commands are worse than none. -->
 
 ## Evolving this file (coordinator mandate)

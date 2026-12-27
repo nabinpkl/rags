@@ -2,11 +2,10 @@
 # the static export + proxying /api. The sandbox (D10) is NOT a service — it
 # is spawned ad-hoc per execution.
 #
-# Ingress binds LOOPBACK ONLY. Reachability is the host's job: tailscaled
-# fronts this port with a tailnet cert (`just deploy-tailnet`, issue #81).
-# The public site is the `tunnel` service below, which dials out to
-# Cloudflare and reaches web over the compose network. Nothing here ever
-# listens on 0.0.0.0.
+# The gateway publishes on LOOPBACK ONLY: nothing here ever listens on
+# 0.0.0.0. Putting it on the internet is the host's job, and host-specific
+# services go in deploy/private/compose.prod.yml (gitignored), which
+# `just deploy` layers on top of this file when it exists.
 
 name: askrag
 
@@ -133,35 +132,10 @@ services:
       - ${ASKRAG_CORPUS_HOST_DIR:-../corpus}/paper-map:/srv/paper-map:ro
     restart: unless-stopped
 
-  # Public ingress (D13 amendment 2026-10-10): an outbound-only Cloudflare
-  # tunnel, so the box opens no inbound port and holds no certificate. The
-  # tunnel's one route (rag.nabin.org -> http://web:8080) lives in the
-  # Cloudflare dashboard, which is what the token names; deploy/README.md
-  # lists the resources. Under a profile so a tailnet-only deploy needs no
-  # token; `just deploy` turns the profile on when deploy/.env has one. The
-  # token is `:-` not `:?` because compose interpolates every service,
-  # profiled or not, and a required variable here would fail tailnet deploys.
-  tunnel:
-    image: cloudflare/cloudflared:2026.10.3
-    profiles: [public]
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
-    depends_on:
-      web:
-        condition: service_healthy
-    read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    restart: unless-stopped
-
 networks:
-  # Our own address space and a STABLE bridge name. Docker's defaults — a
-  # free 172.x block and a bridge named after the network ID, which changes
-  # on every `compose down` — leave us exposed to any per-container firewall
-  # rule the host replays at boot for a subnet or bridge that used to be
-  # someone else's (README "Host reboots").
+  # A fixed subnet and bridge name instead of Docker's defaults, which change
+  # when the network is recreated: the proxy trust above and any firewall rule
+  # on the host can then name them.
   default:
     driver_opts:
       com.docker.network.bridge.name: askrag0

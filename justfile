@@ -222,7 +222,11 @@ smoke-agent *ARGS:
 
 # --- deployment (#81; D13) ------------------------------------------------
 # compose lives in deploy/, so `docker compose -f deploy/compose.yml` picks up
-# deploy/.env automatically (project dir = the compose file's dir).
+# deploy/.env automatically (project dir = the first compose file's dir).
+# deploy/private/ is gitignored: a host's own compose layer and recipes.
+compose := "docker compose -f deploy/compose.yml" + if path_exists("deploy/private/compose.prod.yml") == "true" { " -f deploy/private/compose.prod.yml" } else { "" }
+
+import? 'deploy/private/recipes.just'
 
 # Build images and bring the stack up (ingress on 127.0.0.1 only)
 deploy *ARGS:
@@ -244,13 +248,6 @@ deploy *ARGS:
         echo "    sudo chgrp 10001 $thumbs && sudo chmod 2775 $thumbs" >&2
         exit 1
     fi
-    # A tunnel token in deploy/.env is the switch for the public site: the
-    # tunnel service runs under the `public` profile, and turning the profile
-    # on here (not in a separate recipe) means a reseed or a plain redeploy
-    # never takes the public site down by forgetting it.
-    if [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]; then
-        export COMPOSE_PROFILES=public
-    fi
     # The web build stamps this onto every API GET (`?v=`), so the edge cache,
     # which keeps answers for up to s-maxage, never serves one from before
     # this deploy: new code or a new corpus.db means new URLs. corpus.db's
@@ -258,62 +255,35 @@ deploy *ARGS:
     # the diff hash covers deploying uncommitted work.
     corpus_db="${ASKRAG_CORPUS_HOST_DIR:-corpus}/corpus.db"
     export ASKRAG_DATA_VERSION=$( { git rev-parse HEAD; git diff HEAD; stat -Lc '%i %Y' "$corpus_db"; } | sha256sum | cut -c1-12)
-    docker compose -f deploy/compose.yml up -d --build {{ARGS}}
+    {{compose}} up -d --build {{ARGS}}
     # corpus.db is bind-mounted as a FILE, so the mount pins the inode it
     # resolved at container start; build_indexes writes a new file and renames
     # over it. Without this check a rebuilt corpus is invisible to a running
     # container and the deploy reports healthy while serving last week's counts.
     host_inode=$(stat -Lc %i "${ASKRAG_CORPUS_HOST_DIR:-corpus}/corpus.db")
-    mounted_inode=$(docker compose -f deploy/compose.yml exec -T api stat -c %i /data/corpus/corpus.db)
+    mounted_inode=$({{compose}} exec -T api stat -c %i /data/corpus/corpus.db)
     if [ "$host_inode" != "$mounted_inode" ]; then
         echo "corpus.db was replaced under the running container — recreating api" >&2
-        docker compose -f deploy/compose.yml up -d --force-recreate api
+        {{compose}} up -d --force-recreate api
     fi
-    docker compose -f deploy/compose.yml ps
+    {{compose}} ps
 
-# Stop the stack (volumes survive: traces.db and the chroma copy). The profile
-# is named so the tunnel stops too; left out, it keeps running and holds the
-# network open.
+# Stop the stack (volumes survive: traces.db and the chroma copy)
 deploy-down *ARGS:
-    docker compose -f deploy/compose.yml --profile public down {{ARGS}}
+    {{compose}} down {{ARGS}}
 
 # Follow container logs
 deploy-logs *ARGS:
-    docker compose -f deploy/compose.yml --profile public logs -f {{ARGS}}
+    {{compose}} logs -f {{ARGS}}
 
 # Re-seed the chroma volume from the host snapshot — run after a re-ingest
 # (D12: refreshing prod = new snapshot + restart), NOT part of a normal deploy
 deploy-reseed:
     #!/usr/bin/env bash
     set -euo pipefail
-    docker compose -f deploy/compose.yml --profile public down
+    {{compose}} down
     docker volume rm askrag_chroma
     just deploy
-
-# Publish the loopback ingress onto the tailnet (tailnet HTTPS + MagicDNS).
-# Needs the tailscale operator or sudo; idempotent.
-deploy-tailnet:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    set -a; . deploy/.env; set +a
-    ingress="${ASKRAG_INGRESS_PORT:-8420}"
-    tsport="${ASKRAG_TAILNET_PORT:-8443}"
-    tailscale serve --bg --https="$tsport" "http://127.0.0.1:${ingress}"
-    host="$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
-    echo "askRAG is on the tailnet: https://${host}:${tsport}"
-
-# Withdraw the tailnet listener (the stack keeps running on loopback)
-deploy-tailnet-off:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    set -a; . deploy/.env; set +a
-    tailscale serve --https="${ASKRAG_TAILNET_PORT:-8443}" off
-
-# Withdraw the public site (the tunnel container); the stack keeps serving on
-# loopback and the tailnet. Blank CLOUDFLARE_TUNNEL_TOKEN in deploy/.env too,
-# or the next `just deploy` brings it back.
-deploy-public-off:
-    docker compose -f deploy/compose.yml --profile public rm -sf tunnel
 
 # Backend tests only (pytest via uv; extra args pass through)
 be-test *ARGS:

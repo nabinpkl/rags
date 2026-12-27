@@ -34,3 +34,7 @@ evals/golden.progress.jsonl
 *.db-wal
 session-*.md
 session-*.mdx
+
+# Host-specific deployment: how this box is published, its compose override and
+# runbook. deploy/ itself is the generic stack.
+/deploy/private/

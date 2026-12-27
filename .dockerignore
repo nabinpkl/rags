@@ -29,3 +29,4 @@ traces.db
 .env
 **/.env
 !deploy/.env.example
+deploy/private/

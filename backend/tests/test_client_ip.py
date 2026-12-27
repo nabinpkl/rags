@@ -17,7 +17,7 @@ def test_no_header_falls_back_to_the_peer():
 
 
 def test_behind_caddy_the_rightmost_untrusted_hop_is_the_visitor():
-    # tailscale serve set the visitor, Caddy appended the docker gateway.
+    # The proxy in front set the visitor, Caddy appended the docker gateway.
     assert client_ip("10.120.0.3", "100.71.2.3, 10.120.0.1", COMPOSE) == "100.71.2.3"
 
 

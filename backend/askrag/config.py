@@ -398,7 +398,7 @@ class Settings(BaseSettings):
     # An IPv6 visitor is keyed on this prefix, not the full address: a /64 is
     # the smallest block an ISP hands one subscriber, and every address in it
     # is theirs to use, so keying on /128 gave each of them 2^64 fresh per-IP
-    # allowances (observed 2026-10-23: the tunnel delivers visitors' IPv6).
+    # allowances (observed 2026-10-23: visitors do arrive over IPv6).
     # A subscriber holding a /56 or /48 can still rotate /64s; the global cap
     # bounds that.
     ip_budget_ipv6_prefix: int = Field(default=64, ge=1, le=128)

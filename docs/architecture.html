@@ -142,7 +142,7 @@
   stream; PDF bytes never touch our servers — the user's browser fetches them directly from
   arxiv.org at the <span class="mono">version-pinned</span> URL matching our extraction.</p>
 
-  <div class="diagram-scroll" role="img" aria-label="Runtime architecture diagram: browser with explorer, viewer and agent panel connects through Cloudflare and Caddy to FastAPI, which runs the budget gate, agent loop and five tools against SQLite, Chroma, traces database, a Docker sandbox, and the Anthropic and embeddings APIs. The browser fetches PDFs directly from arxiv.org.">
+  <div class="diagram-scroll" role="img" aria-label="Runtime architecture diagram: browser with explorer, viewer and agent panel connects through the Caddy gateway to FastAPI, which runs the budget gate, agent loop and five tools against SQLite, Chroma, traces database, a Docker sandbox, and the Anthropic and embeddings APIs. The browser fetches PDFs directly from arxiv.org.">
   <svg viewBox="0 0 980 520" xmlns="http://www.w3.org/2000/svg" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11.5">
     <defs>
       <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -170,10 +170,10 @@
     <text x="38" y="315" fill="#1f2a33" font-size="10.5">chat · replay banner</text>
     <text x="28" y="372" fill="#5c6b76" font-size="10.5">zustand ⇄ URL search params</text>
 
-    <!-- Cloudflare -->
+    <!-- edge -->
     <rect x="286" y="150" width="104" height="44" rx="3" fill="#ffffff" stroke="#5c6b76"/>
-    <text x="300" y="171" fill="#1f2a33">Cloudflare</text>
-    <text x="300" y="185" fill="#5c6b76" font-size="10.5">rate-limit · bot</text>
+    <text x="300" y="171" fill="#1f2a33">edge</text>
+    <text x="300" y="185" fill="#5c6b76" font-size="10.5">rate limit</text>
 
     <!-- VPS -->
     <rect x="430" y="34" width="380" height="452" rx="3" fill="#ffffff" stroke="#1f2a33" stroke-width="1.4"/>
@@ -470,7 +470,7 @@
     <li><span><b>agent loop (CLI)</b> — loop + all tools except sandbox, driven from a terminal REPL; traces from day one. <em>Exit: multi-hop answer with verified citations in the terminal.</em></span></li>
     <li><span><b>web app</b> — explorer, split viewer (D9 ladder tested), agent panel with SSE timeline + cost badge. <em>Exit: full demo locally.</em></span></li>
     <li><span><b>sandbox</b> — container + <b>run_python</b> + chart rendering. <em>Exit: the venue-rigor trend plot works end-to-end.</em></span></li>
-    <li><span><b>hardening + deploy</b> — budget layers, replay mode, VPS + Caddy + Cloudflare, backups. <em>Exit: public URL, caps verified by attacking it ourselves.</em></span></li>
+    <li><span><b>hardening + deploy</b> — budget layers, replay mode, VPS + Caddy, backups. <em>Exit: public URL, caps verified by attacking it ourselves.</em></span></li>
     <li><span><b>write-up</b> — decision records, eval results, threat model, "what changes at 10×". <em>Exit: the README is the portfolio piece.</em></span></li>
   </ol>
 </section>

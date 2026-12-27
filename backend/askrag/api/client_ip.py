@@ -6,9 +6,9 @@ but only the entries our own proxies appended can be believed: anything left of
 them is whatever the client sent. So the list is read from the right, skipping
 trusted hops, and the first address that is not one of ours is the client.
 
-The chain this is written against (deploy/Caddyfile): tailscale serve SETS the
-header to the tailnet source address (it does not append, so a client cannot
-pre-seed it), Caddy appends its peer, and the API trusts the compose subnet.
+The chain this is written against (deploy/Caddyfile): the proxy in front of
+Caddy appends the address it saw or sets the header to it, Caddy appends its
+own peer, and the API trusts the compose subnet.
 """
 
 import ipaddress

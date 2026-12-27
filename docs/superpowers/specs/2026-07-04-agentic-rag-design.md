@@ -584,8 +584,8 @@ budget → **global daily spend cap (~$0.50/day)**. When the global cap trips,
 the agent panel switches to **replayable cached showcase sessions** (recorded
 real traces, played through the same timeline UI) with a banner saying the
 live budget is spent — the site degrades to a still-good demo instead of an
-error page. Cloudflare free tier in front (rate limiting, bot filter);
-Turnstile only on the live-agent endpoint and only if abuse materializes.
+error page. An edge rate limit in front of the gateway; a bot challenge
+only on the live-agent endpoint and only if abuse materializes.
 
 **Why.** The audience is recruiters and engineers following a link; any
 login wall loses most of them. The worst case must be bounded by
@@ -614,8 +614,8 @@ for. The per-IP key is the visitor's address as our own proxies report it in
 X-Forwarded-For, never the proxy's.
 
 **Revisit when.** Real traffic regularly exhausts the cap (a good problem:
-raise it, or add opt-in BYO-key for power users). Abuse defeats Cloudflare
-free tier → Turnstile everywhere.
+raise it, or add opt-in BYO-key for power users). Abuse defeats the edge
+rate limit → a bot challenge everywhere.
 
 ---
 
@@ -662,7 +662,7 @@ budgets, SSE event stream), **Next.js frontend** (pnpm; full stack detail in
 §4b) built as a **static export** (`output: 'export'`) and served by Caddy
 (auto-TLS) — the app is client-rendered against the FastAPI API, so no Node
 process runs in prod unless a future feature demands SSR. One ~$5–8/mo VPS
-(2 vCPU / 4 GB — sized for Docker headroom per D10), Cloudflare DNS in front.
+(2 vCPU / 4 GB — sized for Docker headroom per D10).
 Streaming is **SSE, not WebSockets** — the agent event flow is strictly
 server→client. Deploy = `docker compose up` via a `just deploy` recipe.
 Traces land in a local SQLite `traces.db` (every agent run: tool calls,
@@ -684,7 +684,7 @@ costs to usage-based and outsources the sandbox — Next.js the framework
 stays, Vercel the host goes); *Vite SPA* (lighter, but loses the Next
 ecosystem alignment the portfolio wants to signal); *SSR/Node runtime in
 prod* (a second server process with no current feature paying for it —
-adopt only if a real SSR need appears); *Cloudflare Workers stack* (cheapest
+adopt only if a real SSR need appears); *an edge-functions stack* (cheapest
 at scale, most exotic to build/debug, no Docker); *Kubernetes anything* (a
 joke at this scale, but named because the write-up should say why not).
 
@@ -696,14 +696,11 @@ point of failure — accepted for a demo; downtime costs nothing but pride.
 managed Postgres (D4 trigger) and a second box. The demo outgrows one
 maintainer's patience for ops → PaaS with the sandbox story redesigned.
 
-**Amendment 2026-08-11 (owner directive, issue #81): the stack lands on the
-tailnet before it lands in public.** The same `deploy/` artifacts run in two
-ingress modes. *Tailnet (now):* Caddy publishes on `127.0.0.1` only and the
-host's `tailscaled` fronts it via `tailscale serve` — tailnet HTTPS and a
-MagicDNS name, no public DNS, no Cloudflare, no auth to build, no bill to
-cap. *Public (#37):* the same compose file plus a Caddy site block with a
-real hostname and auto-TLS. Three constraints surfaced building it, each
-load-bearing:
+**Amendment 2026-08-11 (owner directive, issue #81): the stack runs
+privately before it runs in public.** The same `deploy/` artifacts serve both:
+Caddy publishes on `127.0.0.1` only, and how that port reaches people is the
+host's job. Private first means no auth to build and no bill to cap. Three
+constraints surfaced building it, each load-bearing:
 
 - **Chroma cannot run from the read-only snapshot.** `PersistentClient`
   writes to its own SQLite on open (measured: `attempt to write a readonly
@@ -733,20 +730,15 @@ instead of the 4-core box. The web build carries a data version derived from
 the commit and the corpus snapshot on every API GET (`?v=`), so a deploy that
 changes either never serves a cached answer from the one before it.
 
-**Amendment 2026-10-10 (owner directive): the public ingress is a
-Cloudflare tunnel, not a Caddy site block.** A `tunnel` service in the same
-compose file runs `cloudflared` with a remotely-managed tunnel token and
-reaches `web:8080` over the compose network; Cloudflare terminates TLS for
-`rag.nabin.org`. The box opens no inbound port and Caddy keeps
-`auto_https off`. The token in `deploy/.env` is the switch (compose profile
-`public`), so a tailnet-only deploy needs none. Caddy trusts the compose
-subnet for `X-Forwarded-For`, matching the API's
-`ASKRAG_TRUSTED_PROXY_CIDRS`, so the per-IP budget (D11) still keys on the
-address Cloudflare saw. Rejected: Caddy auto-TLS (ports 80/443 open to the
-internet on a box that runs other services); `cloudflared` as a host
-service in front of the loopback port (host configuration outside the
-repo, and the other services on this host already run it as a compose
-sidecar).
+**Amendment 2026-10-10 (owner directive): public ingress is the same
+loopback gateway behind a proxy, not a Caddy site block.** TLS terminates in
+front of Caddy, which keeps `auto_https off`. Caddy trusts the compose subnet
+for `X-Forwarded-For`, matching the API's `ASKRAG_TRUSTED_PROXY_CIDRS`, so the
+per-IP budget (D11) still keys on the visitor's address. How a host publishes
+the port is its own configuration and stays out of the repo
+(`deploy/private/`, gitignored); `deploy/README.md` lists what the proxy in
+front has to do. Rejected: Caddy auto-TLS (ports 80/443 open to the internet
+on a box that runs other services).
 
 ---
 
@@ -1488,7 +1480,7 @@ lists with the same RRF).
 │  chroma/    = embedded Chroma vector store, same chunk ids (D4)                    │
 │  traces.db  = agent runs, tool calls, tokens, cost (D13)                           │
 └────────────────────────────────────────────────────────────────────────────────────┘
-   Cloudflare (DNS, rate-limit, bot filter) in front
+   edge rate limit in front
    PDF bytes: browser ─▶ arxiv.org directly (D9); embeddings API for queries (D5)
 
 Offline (Mac): pdfs/ ─▶ extract (D6) ─▶ chunk (D7) ─▶ embed (D5) ─▶ corpus.db + chroma/ + vectors.parquet
@@ -1548,7 +1540,7 @@ implies. Anything not listed here is not in v1.
 | Sandbox image | pinned python + pandas/numpy/matplotlib | pre-baked, no pip at runtime (D10) |
 | Reverse proxy | Caddy | auto-TLS, static files, `/api` proxy |
 | Orchestration | docker compose (api, caddy; sandbox containers spawned ad-hoc) | one `just deploy` |
-| Edge | Cloudflare free tier (+ Turnstile if needed) | D11 |
+| Edge | rate limit (+ bot challenge if needed) | D11 |
 | Backups | nightly copy of corpus.db/chroma/traces.db to object storage (rclone; litestream optional for traces.db) | D13 |
 | CI | GitHub Actions runs `just check` (ruff+ty+pytest; frontend lint+types once scaffolded; eval smoke subset) | keeps D14 honest per PR; local gate == CI gate |
 | Task runner | just | already the repo's culture |
@@ -1597,7 +1589,7 @@ Three layout decisions resolved here, deliberately:
    store. Amended again 2026-10-02: Explore is the home page. The routes
    are `/` (the whole catalog, filtered), `/citations` (the counted
    overview, renamed) and `/demo`. `/papers` is gone with no redirect: the
-   site is tailnet-only and pre-launch. The share of each cohort month we
+   site is private and pre-launch. The share of each cohort month we
    hold moved from the citations hero to Explore's top bar, and
    `/api/coverage` names the cohort's months so the client never re-derives
    `landing_cohort_min_share`. Same day: `/trends` holds the category census
@@ -1790,7 +1782,7 @@ rags/
 │   ├── Dockerfile.web               # pnpm static export baked into Caddy; no Node process in prod
 │   ├── Caddyfile                    # TLS, static frontend, /api reverse proxy (SSE flush), /admin basic-auth
 │   ├── .env.example                 # every secret/setting the box needs, documented, no values
-│   ├── README.md                    # deploy + tailnet runbook (D13 amendment)
+│   ├── README.md                    # deploy runbook (D13 amendment)
 │   └── backup.sh                    # nightly rclone of corpus.db, chroma/, traces.db (D13)
 └── e2e/
     └── demo-flow.spec.ts            # Playwright smoke: load explorer → ask agent → citation opens viewer (against deployed URL)
@@ -1904,7 +1896,7 @@ box is public.
 | Sandbox abuse | Injected/hostile code in `run_python` | D10: no network, read-only public data, rlimits, fresh container, non-root |
 | Cross-user leakage | Session bleed, shared caches | Ephemeral sessions (TTL, server-side); no cross-user caches except the immutable corpus; per-execution sandboxes |
 | SQL injection (ish) | N/A — no model-authored SQL; `query_metadata` is an enum'd union of parameterized shapes only (DECISIONS.md 2026-07-06, pre-#23) | Vector retired: filters bind as `?`, `group_by` resolves through a server-side column map, no free-form SQL field exists in the schema |
-| Box compromise | Standard VPS surface | Caddy auto-TLS, ssh keys only, fail2ban, unattended-upgrades, admin behind basic-auth + Cloudflare |
+| Box compromise | Standard VPS surface | Caddy auto-TLS, ssh keys only, fail2ban, unattended-upgrades, admin behind basic-auth |
 
 **Residual risks, stated:** kernel-level container escape (accepted — public
 data only); IP-rotation past per-IP budgets (global cap backstops); arXiv
@@ -2023,7 +2015,7 @@ page*, which survives intact.
 | Domain | ~$10/yr | ~$1 |
 | LLM (Haiku, capped $0.50/day) | — | ≤$15 |
 | Query embeddings | — | <$1 |
-| Cloudflare free tier | — | $0 |
+| Edge rate limit (free tier) | — | $0 |
 | **Total** | **~$10–25** | **≤~$22 worst case; ~$8–12 typical** |
 
 Worst case is bounded *by construction* (D11 global cap + flat-cost VPS), not
@@ -2038,7 +2030,7 @@ table in `config.py` remains the fallback and prices the prod path unchanged,
 since real Anthropic reports no cost field (D3). A turn is priced entirely one
 way or the other — a mixed sum would *under*-report, the one error direction
 D11's caps cannot absorb. This matters because the two disagree by more than a
-rounding error: the tailnet deployment's smoke model bills ~16x below the Haiku
+rounding error: the private deployment's smoke model bills ~16x below the Haiku
 rate table, so a table-priced ledger exhausted a day's cap in three questions
 while real spend was under a cent.
 
@@ -2064,7 +2056,7 @@ agent loop are the make-or-break; UI is work but not risk).
 5. **Sandbox** — D10 container + `run_python` + chart rendering. *Exit: the
    venue-rigor trend plot demo works end-to-end.*
 6. **Hardening + deploy** — budget layers, replay mode, sanitization pass,
-   VPS + Caddy + Cloudflare, backups, admin page. *Exit: public URL, caps
+   VPS + Caddy, backups, admin page. *Exit: public URL, caps
    verified by attacking it ourselves.*
 7. **Write-up** — architecture doc mirroring these decision records, eval
    results, threat model, "what I'd change at 10× scale." *Exit: the README
