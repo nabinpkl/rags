@@ -308,3 +308,23 @@ def test_concurrent_writers_do_not_lose_or_corrupt_rows(settings):
         conn.close()
     assert integrity == "ok"
     assert total == 1 + writers * per_writer  # the seed row + all concurrent rows
+
+
+def test_tool_calls_before_a_run_are_its_own_sessions_earlier_ones(settings):
+    """A replayed answer is judged against what its conversation had read."""
+
+    def record(session_id, paper_id, minute):
+        read = traces.ToolCallRecord(name="read_paper", args={"paper_id": paper_id}, ok=True)
+        run = sample_run(session_id=session_id, tool_calls=[read])
+        when = f"2026-12-01T00:0{minute}:00+00:00"
+        return traces.record_run(**run, created_at=when, settings=settings)
+
+    record("s1", "first", 1)
+    record("other", "elsewhere", 2)
+    run_id = record("s1", "second", 3)
+    record("s1", "later", 4)
+
+    run = traces.get_run(run_id, settings=settings)
+    assert run is not None
+    earlier = traces.tool_calls_before(run, settings=settings)
+    assert [c.args["paper_id"] for c in earlier] == ["first"]

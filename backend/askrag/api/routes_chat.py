@@ -9,7 +9,6 @@ nothing itself — that division of labor is unchanged from #21/#23.
 
 import json
 import logging
-import sqlite3
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -34,11 +33,12 @@ from askrag.agent.loop import (
     anthropic_client_from_settings,
     run_turn,
 )
-from askrag.api import answer_guard, sse_events
+from askrag.api import sse_events
 from askrag.api.client_ip import client_ip, parse_networks
 from askrag.api.replay import replay_events
 from askrag.api.routes_landing import find_foundation, scope_paper_ids
-from askrag.api.session_store import SessionStore
+from askrag.api.session_store import SessionHistory, SessionStore
+from askrag.api.turn_guard import TurnGuard
 from askrag.api.turn_slots import TurnSlots
 from askrag.config import Settings, get_settings
 
@@ -110,8 +110,13 @@ def _choose_showcase(pool: list[traces.Run], session_id: str) -> traces.Run:
     return pool[hash(session_id) % len(pool)]
 
 
-async def _stream_replay(run: traces.Run) -> AsyncIterator[dict[str, Any]]:
-    for event in replay_events(run):
+async def _stream_replay(run: traces.Run, settings: Settings) -> AsyncIterator[dict[str, Any]]:
+    def recorded() -> list[dict[str, Any]]:
+        prior = traces.tool_calls_before(run, settings=settings)
+        return list(replay_events(run, TurnGuard(settings=settings, prior=prior)))
+
+    # Off the event loop: the guard reads corpus.db.
+    for event in await anyio.to_thread.run_sync(recorded):
         yield {"data": json.dumps(event)}
 
 
@@ -125,47 +130,9 @@ class _TurnOutcome:
     error: BaseException | None = None
 
 
-def _harden_text_event(event: AgentEvent, settings: Settings) -> AgentEvent:
-    """Apply `answer_guard` to one TEXT event, returning the event to emit.
-
-    On a corpus read failure this degrades to verified-but-UNCAPPED, and says
-    so in the log — citation verification needs no db, quote caps do. That is a
-    deliberate partial-open, not a fail-closed: dropping the answer would turn a
-    transient db error into a broken turn, and §6c row 4 is a display cap on
-    text the model was already entitled to read (row 1), not a containment
-    boundary like scope. If that trade ever stops being acceptable, the fix is
-    to fail the turn here, and the log line is what would justify it.
-    """
-    tool_calls = event.data.get("tool_calls", ())
-    sources: dict[str, list[str]] = {}
-    try:
-        conn = db.connect_corpus(settings.corpus_db_path)
-        try:
-            sources = answer_guard.fetch_sources(conn, tool_calls)
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        _logger.exception("askrag.api.chat: answer_guard sources unavailable; caps not applied")
-
-    hardened = answer_guard.harden(
-        event.data["text"], tool_calls=tool_calls, sources=sources, settings=settings
-    )
-    if not hardened.changed:
-        return event
-    _logger.warning(
-        "askrag.api.chat: answer hardened before send",
-        extra={
-            "askrag.stripped_ids": list(hardened.stripped_ids),
-            "askrag.capped_quotes": hardened.capped_quotes,
-            "askrag.dropped_quotes": hardened.dropped_quotes,
-        },
-    )
-    return AgentEvent(event.kind, {**event.data, "text": hardened.text})
-
-
 async def _stream_live_turn(
     *,
-    messages: list[Any],
+    history: SessionHistory,
     question: str,
     session_id: str,
     ip: str,
@@ -187,7 +154,7 @@ async def _stream_live_turn(
         return
     try:
         async for payload in _run_live_turn(
-            messages=messages,
+            history=history,
             question=question,
             session_id=session_id,
             ip=ip,
@@ -207,7 +174,7 @@ async def _stream_live_turn(
 
 async def _run_live_turn(
     *,
-    messages: list[Any],
+    history: SessionHistory,
     question: str,
     session_id: str,
     ip: str,
@@ -228,6 +195,7 @@ async def _run_live_turn(
     """
     send, receive = anyio.create_memory_object_stream[dict[str, Any]](max_buffer_size=64)
     outcome = _TurnOutcome()
+    guard = TurnGuard(settings=settings, prior=history.tool_calls)
 
     def on_event(event: AgentEvent) -> None:
         if event.kind is EventKind.DONE:
@@ -236,14 +204,11 @@ async def _run_live_turn(
             # counterpart at all) — forwarding the loop's own internal DONE
             # here too would double-emit it out of order (before `cost`).
             return
-        if event.kind is EventKind.TEXT:
-            # §6c row 4 + citation verification, server-side, before any answer
-            # text leaves (issue #36). Done HERE rather than in the loop: the
-            # loop supplies what it alone knows (the turn's tool calls), the
-            # route owns the corpus handle. An answer never reaches the wire
-            # unhardened, including on the intermediate assistant messages.
-            event = _harden_text_event(event, settings)
-        sse = sse_events.translate(event)
+        # §6c row 4 + citation verification, server-side, before anything the
+        # model wrote leaves (issue #36). Done HERE rather than in the loop:
+        # the loop supplies what it alone knows (the turn's tool calls), the
+        # route knows the session's. No event reaches the wire unguarded.
+        sse = sse_events.translate(guard.apply(event))
         if sse is None:
             return
         payload = {"data": json.dumps(sse_events.serialize(sse))}
@@ -256,7 +221,7 @@ async def _run_live_turn(
         try:
             outcome.result = await anyio.to_thread.run_sync(
                 lambda: run_turn(
-                    messages,
+                    history.messages,
                     question,
                     session_id=session_id,
                     ip=ip,
@@ -304,7 +269,11 @@ async def _run_live_turn(
 
     result = outcome.result
     assert result is not None  # by construction: run_and_close sets one or the other
-    session_store.save(session_id, result.messages, scope_key)
+    session_store.save(
+        session_id,
+        SessionHistory(result.messages, (*history.tool_calls, *result.tool_calls)),
+        scope_key,
+    )
     yield {"data": json.dumps(sse_events.serialize(sse_events.cost_event(result)))}
     yield {"data": json.dumps(sse_events.serialize(sse_events.done_event(result)))}
 
@@ -374,7 +343,7 @@ async def post_chat(
             )
         run = _choose_showcase(pool, session_id)
         return EventSourceResponse(
-            _stream_replay(run),
+            _stream_replay(run, settings),
             headers={
                 "X-AskRAG-Mode": "replay",
                 # HTTP header values are Latin-1-only; budgets.py's reasons
@@ -396,10 +365,10 @@ async def post_chat(
         )
 
     scope = _resolve_scope(body.foundation_id, settings)
-    messages = session_store.get_or_create(session_id, body.foundation_id)
+    history = session_store.get_or_create(session_id, body.foundation_id)
     return EventSourceResponse(
         _stream_live_turn(
-            messages=messages,
+            history=history,
             question=body.question,
             session_id=session_id,
             ip=ip,

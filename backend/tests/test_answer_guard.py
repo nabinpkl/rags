@@ -12,6 +12,7 @@ Every test here describes an attack or a leak, not a formatting preference.
 import pytest
 
 from askrag.api import answer_guard
+from askrag.api.answer_guard import QuoteBudget
 from askrag.config import Settings
 from askrag.traces import Citation, ToolCallRecord
 
@@ -54,6 +55,7 @@ def test_an_id_the_turn_never_retrieved_is_stripped():
         tool_calls=(_call("search_corpus", {}, [Citation("2505.09388", "2505.09388#0")]),),
         sources={},
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert "2505.09388" in result.text
@@ -70,6 +72,7 @@ def test_a_paper_read_via_read_paper_counts_as_retrieved():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources={},
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert "2505.09388" in result.text
@@ -85,6 +88,7 @@ def test_a_failed_tool_call_does_not_authorize_its_id():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}, ok=False),),
         sources={},
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.stripped_ids == ("2505.09388",)
@@ -97,6 +101,7 @@ def test_versioned_and_prefixed_forms_of_a_retrieved_id_survive():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources={},
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.stripped_ids == ()
@@ -113,6 +118,7 @@ def test_a_verbatim_run_over_the_word_cap_is_truncated():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources=_sources(),
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.capped_quotes == 1
@@ -131,6 +137,7 @@ def test_a_short_verbatim_quote_is_left_alone():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources=_sources(),
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.capped_quotes == 0
@@ -151,6 +158,7 @@ def test_paraphrase_is_never_touched():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources=_sources(),
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.capped_quotes == 0
@@ -168,6 +176,7 @@ def test_more_than_three_quotes_from_one_paper_are_dropped():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources=_sources(),
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.dropped_quotes == 1
@@ -204,6 +213,7 @@ def test_the_per_paper_budget_is_per_paper():
         ),
         sources={"2505.09388": [SOURCE], "2402.03300": [OTHER_SOURCE]},
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.dropped_quotes == 0
@@ -227,6 +237,7 @@ def test_a_fourth_quote_from_one_paper_is_dropped_even_beside_another_paper():
         ),
         sources={"2505.09388": [SOURCE], "2402.03300": [OTHER_SOURCE]},
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.dropped_quotes == 1
@@ -241,6 +252,7 @@ def test_whitespace_and_case_do_not_defeat_the_cap():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources=_sources(),
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.capped_quotes == 1
@@ -253,6 +265,7 @@ def test_hardening_reports_what_it_changed():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources=_sources(),
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.changed
@@ -267,6 +280,7 @@ def test_a_clean_answer_is_returned_unchanged():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources=_sources(),
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.text == text
@@ -275,7 +289,9 @@ def test_a_clean_answer_is_returned_unchanged():
 
 @pytest.mark.parametrize("empty", ["", "   "])
 def test_an_empty_answer_is_not_an_error(empty):
-    result = answer_guard.harden(empty, tool_calls=(), sources={}, settings=SETTINGS)
+    result = answer_guard.harden(
+        empty, tool_calls=(), sources={}, settings=SETTINGS, budget=QuoteBudget()
+    )
     assert result.text == empty
     assert not result.changed
 
@@ -350,6 +366,7 @@ def test_shared_terminology_does_not_burn_the_quote_budget():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources=_sources(),
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.dropped_quotes == 0
@@ -372,9 +389,28 @@ def test_an_elided_quote_leaves_readable_prose():
         tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
         sources=_sources(),
         settings=SETTINGS,
+        budget=QuoteBudget(),
     )
 
     assert result.dropped_quotes == 1
     assert "[…]" in result.text
     assert "§6c" not in result.text
     assert "quote removed" not in result.text
+
+
+def test_a_shared_budget_counts_quotes_across_calls():
+    """An answer is written in several texts; "3 per paper per answer" is one
+    count over all of them, so the caller owns the budget."""
+    words = SOURCE.split()
+    budget = QuoteBudget()
+    dropped = [
+        answer_guard.harden(
+            " ".join(words[i : i + 16]),
+            tool_calls=(_call("read_paper", {"paper_id": "2505.09388"}),),
+            sources=_sources(),
+            settings=SETTINGS,
+            budget=budget,
+        ).dropped_quotes
+        for i in (0, 18, 36, 54)
+    ]
+    assert dropped == [0, 0, 0, 1]

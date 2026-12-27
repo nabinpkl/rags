@@ -3,10 +3,9 @@
 from dataclasses import replace
 
 import pytest
-from pydantic import ValidationError
 
 from askrag.tools import drive_ui, query_metadata, read_paper, registry, search_corpus
-from askrag.tools.registry import TOOLS, UnknownToolError, dispatch
+from askrag.tools.registry import TOOLS, InvalidToolArgsError, UnknownToolError, dispatch
 
 
 def test_registry_is_a_literal_dict_of_the_four_tools():
@@ -40,7 +39,7 @@ def test_json_schema_is_a_valid_object_schema(name):
 
 
 def test_dispatch_validates_args_before_calling_the_handler():
-    with pytest.raises(Exception):  # noqa: B017 — pydantic ValidationError, exact type not the point
+    with pytest.raises(InvalidToolArgsError):
         dispatch("search_corpus", {"k": 5})  # missing required 'query'
 
 
@@ -137,10 +136,39 @@ def test_an_op_field_combination_the_union_forbids_is_still_rejected():
     The flat schema lets a model *ask* for corpus_stats with a paper_id; the
     union must still refuse it, because that is where enforcement lives.
     """
-    with pytest.raises(ValidationError):
+    with pytest.raises(InvalidToolArgsError):
         dispatch("query_metadata", {"op": "corpus_stats", "paper_id": "2505.09388"})
 
 
 def test_an_op_outside_the_enum_is_rejected():
-    with pytest.raises(ValidationError):
+    with pytest.raises(InvalidToolArgsError):
         dispatch("query_metadata", {"op": "run_sql", "sql": "SELECT 1"})
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "names_the_problem"),
+    [
+        ("query_metadata", {"op": "SENT text"}, "count_papers"),
+        ("query_metadata", {"op": "corpus_stats", "SENT key": 1}, "unknown field"),
+        ("query_metadata", {"op": "count_papers", "group_by": "SENT"}, "group_by"),
+        ("search_corpus", {"query": ["SENT"], "k": "SENT"}, "query"),
+        ("search_corpus", "SENT", "dictionary"),
+        ("drive_ui", {"action": "goto_page", "paper_id": "SENT"}, "page"),
+    ],
+)
+def test_an_argument_error_says_what_is_wrong_without_repeating_it(name, args, names_the_problem):
+    """The model's arguments can hold paper text; the error is stored in
+    traces and replayed, so it names the field and the rule, never the value."""
+    with pytest.raises(InvalidToolArgsError) as caught:
+        dispatch(name, args)
+    assert "SENT" not in str(caught.value)
+    assert names_the_problem in str(caught.value)
+
+
+def test_displayable_args_are_only_what_the_schema_accepted():
+    assert registry.displayable_args("search_corpus", {"query": "q", "k": 3}) == {
+        "query": "q",
+        "k": 3,
+    }
+    assert registry.displayable_args("search_corpus", {"query": "q", "extra": "x"}) == {}
+    assert registry.displayable_args("no_such_tool", {"query": "q"}) == {}

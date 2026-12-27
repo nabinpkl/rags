@@ -184,17 +184,18 @@ def _spend_of(name: str, result: Any) -> float:
 
 def _dispatch_tool_calls(
     tool_use_blocks: list[Any],
-    on_event: Callable[[AgentEvent], None],
+    emit: Callable[[EventKind, dict[str, Any]], None],
     scope: tuple[str, ...] | None = None,
     *,
     max_calls: int,
     cost: TurnCost,
-) -> tuple[list[dict[str, Any]], list[ToolCallRecord]]:
-    """Run the first `max_calls` tool calls of one response. The rest are
-    answered (the API requires a result per tool_use) but never run, and emit
-    no event: a refused drive_ui must not reach the reader's screen."""
+    records: list[ToolCallRecord],
+) -> list[dict[str, Any]]:
+    """Run the first `max_calls` tool calls of one response, appending each to
+    the turn's `records`. The rest are answered (the API requires a result per
+    tool_use) but never run, and emit no event: a refused drive_ui must not
+    reach the reader's screen."""
     result_blocks: list[dict[str, Any]] = []
-    records: list[ToolCallRecord] = []
     for i, block in enumerate(tool_use_blocks):
         if i >= max_calls:
             result_blocks.append(
@@ -207,7 +208,7 @@ def _dispatch_tool_calls(
             )
             continue
         name, args = block.name, block.input
-        on_event(AgentEvent(EventKind.TOOL_CALL, {"name": name, "args": args}))
+        emit(EventKind.TOOL_CALL, {"name": name, "args": args})
         try:
             result = registry.dispatch(name, args, scope=scope)
         except Exception as exc:  # noqa: BLE001 — any tool/schema failure (unknown
@@ -231,7 +232,7 @@ def _dispatch_tool_calls(
                 }
             )
             records.append(ToolCallRecord(name=name, args=args, ok=False, error=error))
-            on_event(AgentEvent(EventKind.TOOL_RESULT, {"name": name, "ok": False, "error": error}))
+            emit(EventKind.TOOL_RESULT, {"name": name, "ok": False, "error": error})
             continue
         cost.add_tool_spend(_spend_of(name, result))
         result_blocks.append(
@@ -244,8 +245,8 @@ def _dispatch_tool_calls(
         records.append(
             ToolCallRecord(name=name, args=args, ok=True, citations=_citations_of(name, result))
         )
-        on_event(AgentEvent(EventKind.TOOL_RESULT, {"name": name, "ok": True}))
-    return result_blocks, records
+        emit(EventKind.TOOL_RESULT, {"name": name, "ok": True})
+    return result_blocks
 
 
 def _stub_dangling_tool_uses(messages: list[Any]) -> list[Any]:
@@ -311,12 +312,12 @@ def run_turn(
     final_text = ""
     step = 0
 
-    def emit_text(text: str) -> None:
+    def emit(kind: EventKind, data: dict[str, Any]) -> None:
         # `tool_calls` rides along so the API boundary can enforce §6c row 4 and
-        # verify citations (answer_guard, issue #36): only the loop knows what
-        # this turn actually retrieved. It is INTERNAL — sse_events' `translate`
-        # reads `text` alone, so it never reaches the wire.
-        on_event(AgentEvent(EventKind.TEXT, {"text": text, "tool_calls": tuple(tool_records)}))
+        # verify citations (turn_guard, issue #36): only the loop knows what
+        # this turn has retrieved so far. It is INTERNAL — sse_events'
+        # `translate` never reads it, so it never reaches the wire.
+        on_event(AgentEvent(kind, {**data, "tool_calls": tuple(tool_records)}))
 
     def record(answer_text: str) -> str:
         return traces.record_run(
@@ -346,7 +347,7 @@ def run_turn(
             text = _text_of(response)
             if text is not None:
                 final_text = text
-                emit_text(text)
+                emit(EventKind.TEXT, {"text": text})
 
             if response.stop_reason != "tool_use":
                 break  # StopReason.END_TURN, the default
@@ -362,14 +363,14 @@ def run_turn(
             tool_use_blocks = [
                 b for b in response.content if getattr(b, "type", None) == "tool_use"
             ]
-            result_blocks, records = _dispatch_tool_calls(
+            result_blocks = _dispatch_tool_calls(
                 tool_use_blocks,
-                on_event,
+                emit,
                 scope,
                 max_calls=settings.max_tool_calls_per_step,
                 cost=cost,
+                records=tool_records,
             )
-            tool_records.extend(records)
             messages = [*messages, {"role": "user", "content": result_blocks}]
 
         if stop_reason is not StopReason.END_TURN:
@@ -385,7 +386,7 @@ def run_turn(
             forced = _text_of(response)
             if forced:
                 final_text = forced
-                emit_text(forced)
+                emit(EventKind.TEXT, {"text": forced})
     except BaseException:
         # Every model call already made is billed whether or not the turn
         # finishes. Recording only on success let a turn that died on its

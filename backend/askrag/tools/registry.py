@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from askrag.tools import drive_ui, query_metadata, read_paper, search_corpus
 
@@ -132,6 +132,12 @@ class UnknownToolError(Exception):
     """The model asked for a tool name that isn't in the registry (§5)."""
 
 
+class InvalidToolArgsError(Exception):
+    """The model's arguments don't match the tool's schema (§5). Names the
+    field and the rule, never the value: arguments can hold paper text, and
+    this message is stored in traces.db."""
+
+
 TOOLS: dict[str, ToolSpec] = {
     "search_corpus": ToolSpec(
         name="search_corpus",
@@ -198,5 +204,40 @@ def dispatch(
     if name not in TOOLS:
         raise UnknownToolError(f"no such tool: {name!r}")
     spec = TOOLS[name]
-    args = spec.args_model.model_validate(raw_args)
+    try:
+        args = spec.args_model.model_validate(raw_args)
+    except ValidationError as exc:
+        raise InvalidToolArgsError(_describe(exc)) from exc
     return spec.handler(args, scope=scope) if spec.scoped else spec.handler(args)
+
+
+def _describe(exc: ValidationError) -> str:
+    """pydantic's messages quote the input in two places: `input_value`, which
+    only str(exc) prints, and the two error types rewritten here, whose
+    location or message is itself something the model wrote."""
+    problems = []
+    for error in exc.errors(include_url=False, include_input=False):
+        location, message = error["loc"], error["msg"]
+        if error["type"] == "extra_forbidden":
+            location, message = location[:-1], "unknown field not permitted"
+        elif error["type"] == "union_tag_invalid":
+            ctx = error.get("ctx", {})
+            message = f"{ctx.get('discriminator')} must be one of {ctx.get('expected_tags')}"
+        problems.append(": ".join(filter(None, [".".join(map(str, location)), message])))
+    return "invalid arguments: " + "; ".join(problems)
+
+
+def displayable_args(name: str, raw_args: Any) -> dict[str, Any]:
+    """The arguments as the tool's closed schema understood them, or nothing.
+
+    What the timeline shows. A refused call still has arguments, and they are
+    whatever the model wrote, in any shape; only a schema with no room for
+    extra fields bounds that.
+    """
+    if name not in TOOLS:
+        return {}
+    try:
+        args = TOOLS[name].args_model.model_validate(raw_args)
+    except ValidationError:
+        return {}
+    return args.model_dump(mode="json", exclude_unset=True)

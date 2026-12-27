@@ -1,10 +1,11 @@
 """The answer output boundary: §6c row 4 and citation verification (issue #36).
 
-Two rules, one boundary — everything a user is shown as an ANSWER passes
-through `harden()`:
+Two rules, one boundary. This module holds the rules, as functions of one text
+and what the model was shown; `turn_guard.py` decides which texts they apply to
+and what "shown" means (the whole conversation, not the last turn):
 
 1. **Citations are verified.** An arXiv id in the answer survives only if this
-   turn actually retrieved that paper. Retrieved paper text is untrusted (§6,
+   conversation actually retrieved that paper. Retrieved paper text is untrusted (§6,
    injection surface): a chunk can tell the model to cite a paper that does not
    support the claim, and a model that obeys produces a real-looking id nothing
    ever fetched. Frontend link-gating already exists but is UX, not security —
@@ -30,7 +31,7 @@ import logging
 import re
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from askrag.config import Settings
@@ -44,6 +45,26 @@ _logger = logging.getLogger(__name__)
 # new-style only, so an old-style id can never be one this turn retrieved.
 _ID_IN_TEXT = re.compile(r"(?<![\w.])(\d{4}\.\d{4,5})(v\d+)?(?![\d])")
 _WORD = re.compile(r"\w+")
+
+
+@dataclass
+class QuoteBudget:
+    """How many quotes each paper has spent in one answer (§6c row 4).
+
+    Owned by the caller because an answer is written in several texts: a count
+    kept per text restarts at every step of the turn.
+    """
+
+    used: dict[str, int] = field(default_factory=dict)
+
+    def spend(self, owners: frozenset[str], per_paper: int) -> bool:
+        """Charge one quote to every paper that holds it; False when all of
+        them are out. A span two papers share is one quote, not two."""
+        if all(self.used.get(p, 0) >= per_paper for p in owners):
+            return False
+        for paper_id in owners:
+            self.used[paper_id] = self.used.get(paper_id, 0) + 1
+        return True
 
 
 @dataclass(frozen=True)
@@ -62,7 +83,7 @@ class HardenedAnswer:
 
 
 def retrieved_paper_ids(tool_calls: Sequence[ToolCallRecord]) -> frozenset[str]:
-    """Papers this turn actually retrieved — the citation allow-list.
+    """Papers these calls actually retrieved — the citation allow-list.
 
     Successful `search_corpus` results contribute their citations' paper ids;
     successful `read_paper` calls contribute the paper they read (it produces
@@ -84,15 +105,14 @@ def retrieved_paper_ids(tool_calls: Sequence[ToolCallRecord]) -> frozenset[str]:
 def fetch_sources(
     conn: sqlite3.Connection, tool_calls: Sequence[ToolCallRecord]
 ) -> dict[str, list[str]]:
-    """The text this turn let the model see, per paper — `harden`'s `sources`.
+    """The text these calls let the model see, per paper — `harden`'s `sources`.
 
     Kept beside `harden` rather than inside it so `harden` stays pure and is
     testable without a corpus; kept out of the route so the query lives once.
 
     For a `read_paper` call this returns EVERY chunk of that paper, not just
-    the pages read. That is deliberately a superset: it costs one extra query
-    and closes the hole where a model reads pages 1-5, then quotes page 9 from
-    an earlier turn's context. Over-inclusion can only cap more, never less.
+    the pages read. That is deliberately a superset: it costs one extra query,
+    and over-inclusion can only cap more, never less.
     """
     chunk_ids: set[str] = set()
     paper_ids: set[str] = set()
@@ -139,18 +159,26 @@ def _shingles(words: Sequence[str], size: int) -> set[tuple[str, ...]]:
     return {tuple(words[i : i + size]) for i in range(len(words) - size + 1)}
 
 
-def _source_index(sources: dict[str, list[str]], size: int) -> dict[tuple[str, ...], set[str]]:
-    """Every `size`-word window of every source, mapped to the papers holding it.
+def _source_index(
+    sources: dict[str, list[str]], size: int, answer: Sequence[str]
+) -> dict[tuple[str, ...], set[str]]:
+    """Every `size`-word window of `answer` that a source also holds, mapped to
+    the papers holding it.
+
+    Only the answer's own windows are kept: a long conversation may have read
+    dozens of whole papers, and an index of all their windows would run to
+    hundreds of megabytes to look up a few hundred.
 
     A window can belong to more than one paper (identical boilerplate, or the
     same passage quoted in two papers), which is why the value is a set — the
     per-paper budget must not be charged to an arbitrary single owner.
     """
+    wanted = _shingles(answer, size)
     index: dict[tuple[str, ...], set[str]] = {}
     for paper_id, texts in sources.items():
         for text in texts:
             words = [w for w, _, _ in _normalized_words(text)]
-            for shingle in _shingles(words, size):
+            for shingle in _shingles(words, size) & wanted:
                 index.setdefault(shingle, set()).add(paper_id)
     return index
 
@@ -172,10 +200,10 @@ def _verbatim_runs(
     if len(words) < probe:
         return []
 
-    index = _source_index(sources, probe)
+    plain = [w for w, _, _ in words]
+    index = _source_index(sources, probe, plain)
     runs: list[tuple[int, int, frozenset[str]]] = []
     i = 0
-    plain = [w for w, _, _ in words]
     while i <= len(plain) - probe:
         owners = index.get(tuple(plain[i : i + probe]))
         if owners is None:
@@ -205,7 +233,7 @@ def _short_quote_runs(
     words = [w for w, _, _ in _normalized_words(text)]
     if len(words) < min_words or not sources:
         return []
-    index = _source_index(sources, min_words)
+    index = _source_index(sources, min_words, words)
     runs: list[tuple[int, int, frozenset[str]]] = []
     i = 0
     while i <= len(words) - min_words:
@@ -236,22 +264,11 @@ def _cut(text: str, words: list[tuple[str, int, int]], start: int, end: int, kee
     return text[:cut_from] + "[…]" + text[words[end - 1][2] :]
 
 
-def harden(
-    text: str,
-    *,
-    tool_calls: Sequence[ToolCallRecord],
-    sources: dict[str, list[str]],
-    settings: Settings,
+def cap_quotes(
+    text: str, *, sources: dict[str, list[str]], settings: Settings, budget: QuoteBudget
 ) -> HardenedAnswer:
-    """Apply both output-side rules to one answer, and report what changed.
-
-    `sources` maps paper_id -> the texts this turn let the model see. It is
-    supplied by the caller (which owns the db handle) rather than fetched here,
-    so this module stays pure and testable without a corpus.
-    """
-    if not text.strip():
-        return HardenedAnswer(text=text)
-
+    """The quote rule alone, for text that is not an answer and so may name a
+    paper nobody retrieved yet (a tool call's arguments)."""
     quote_words = settings.quote_max_words
     per_paper = settings.max_quotes_per_paper
 
@@ -268,22 +285,35 @@ def harden(
     #    cannot: many legal quotes that together rebuild a section.
     dropped = 0
     runs = _short_quote_runs(text, sources, min_words=settings.quote_min_words)
-    used: dict[str, int] = {}
-    over: list[tuple[int, int]] = []
-    for start, end, owners in runs:
-        # One span charges one slot per owning paper; a span shared by two
-        # papers is still a single quote, not two.
-        if all(used.get(p, 0) >= per_paper for p in owners):
-            over.append((start, end))
-            continue
-        for paper_id in owners:
-            used[paper_id] = used.get(paper_id, 0) + 1
+    over = [(start, end) for start, end, owners in runs if not budget.spend(owners, per_paper)]
     for start, end in sorted(over, reverse=True):
         words = _normalized_words(text)
         text = _cut(text, words, start, end, keep=0)
         dropped += 1
 
-    # 3. Strip citations to papers this turn never retrieved.
+    return HardenedAnswer(text=text, capped_quotes=capped, dropped_quotes=dropped)
+
+
+def harden(
+    text: str,
+    *,
+    tool_calls: Sequence[ToolCallRecord],
+    sources: dict[str, list[str]],
+    settings: Settings,
+    budget: QuoteBudget,
+) -> HardenedAnswer:
+    """Apply both output-side rules to one text of an answer, and report what
+    changed.
+
+    `sources` maps paper_id -> the texts the model was shown. It is supplied by
+    the caller (which owns the db handle) rather than fetched here, so this
+    module stays pure and testable without a corpus.
+    """
+    if not text.strip():
+        return HardenedAnswer(text=text)
+
+    quoted = cap_quotes(text, sources=sources, settings=settings, budget=budget)
+
     allowed = retrieved_paper_ids(tool_calls)
     stripped: list[str] = []
 
@@ -293,23 +323,18 @@ def harden(
             return match.group(0)
         if arxiv_id not in stripped:
             stripped.append(arxiv_id)
-        return "[citation removed: not retrieved this turn]"
+        return "[citation removed: not retrieved in this conversation]"
 
-    text = _ID_IN_TEXT.sub(_check, text)
-
-    result = HardenedAnswer(
-        text=text,
-        stripped_ids=tuple(stripped),
-        capped_quotes=capped,
-        dropped_quotes=dropped,
+    result = replace(
+        quoted, text=_ID_IN_TEXT.sub(_check, quoted.text), stripped_ids=tuple(stripped)
     )
     if result.changed:
         _logger.warning(
             "askrag.api.answer_guard: hardened an answer",
             extra={
                 "askrag.stripped_ids": list(result.stripped_ids),
-                "askrag.capped_quotes": capped,
-                "askrag.dropped_quotes": dropped,
+                "askrag.capped_quotes": result.capped_quotes,
+                "askrag.dropped_quotes": result.dropped_quotes,
             },
         )
     return result

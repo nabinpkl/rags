@@ -151,7 +151,9 @@ def translate(event: AgentEvent) -> SseEvent | None:
         name = event.data["name"]
         args = event.data["args"]
         if name == "drive_ui":
-            return UiActionEvent(action=args.get("action", ""), args=args)
+            # Refused arguments arrive here empty (turn_guard.py); the tool's
+            # own name still says what the step was.
+            return UiActionEvent(action=args.get("action", name), args=args)
         return ToolCallEvent(name=name, args=args)
     if event.kind is EventKind.TOOL_RESULT:
         return ToolResultSummaryEvent(

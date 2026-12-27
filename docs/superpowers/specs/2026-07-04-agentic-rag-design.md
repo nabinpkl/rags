@@ -1664,6 +1664,8 @@ rags/
 │   │   │   ├── routes_landing.py    # GET /api/landing, /api/foundations/{id}, /api/coverage — the citation graph Citations ranks (D16 amendment)
 │   │   │   ├── routes_census.py     # GET /api/census/categories, /api/census/uptake — what arXiv posted, for months held above `landing_census_min_coverage`
 │   │   │   ├── routes_chat.py       # POST /api/chat — budget gate → agent loop → SSE stream; replay mode when capped
+│   │   │   ├── turn_guard.py        # the output boundary: every live or replayed event, judged against the whole session (§6c)
+│   │   │   ├── answer_guard.py      # the two §6c rules it applies: quote caps, citation verification
 │   │   │   ├── routes_admin.py      # GET /admin — basic-auth spend/trace dashboard (D13)
 │   │   │   └── sse_events.py        # the SSE event vocabulary: thinking|tool_call|tool_result_summary|ui_action|text|cost|done — single source, mirrored by frontend lib/sse.ts
 │   │   ├── agent/
@@ -1980,6 +1982,19 @@ neither is reachable in runs that short, so enforcing there costs faithfulness
 and buys no protection. Enforcement lives in `askrag/api/answer_guard.py`, and
 over-budget or over-length runs are elided with "[…]" rather than a policy
 sentence, so the surviving prose still reads.
+
+**Clarification (2026-12-27, DECISIONS.md):** row 4 is judged per
+conversation, not per turn, and covers everything the model writes, not only
+the answer. A paper the model read in an earlier turn is still in its context,
+so both the overlap check and the citation allow-list use every tool call the
+session has made; the record lives beside the history in
+`askrag/api/session_store.py` and resets with it. "Per answer" is one turn:
+the 3-quote count runs across all the texts the turn writes and the tool
+arguments it shows. Tool arguments reach the browser only as far as the
+tool's closed schema accepts them, tool errors only as one fixed sentence.
+Replayed showcase runs pass the same boundary, because `traces.db` holds the
+model's words from before it. `askrag/api/turn_guard.py` applies this;
+`answer_guard.py` keeps the two rules.
 
 **Clarification (2026-07-06, DECISIONS.md; issue #58):** row 1 and row 4 are
 two different enforcement points, not one. `read_paper` (row 1) is the

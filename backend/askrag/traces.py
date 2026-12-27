@@ -295,6 +295,20 @@ def get_run(run_id: str, *, settings: Settings | None = None) -> Run | None:
     return _row_to_run(row) if row is not None else None
 
 
+def tool_calls_before(run: Run, *, settings: Settings | None = None) -> tuple[ToolCallRecord, ...]:
+    """Every tool call its session made before `run`: what the model could
+    already have in context, which a replayed answer is judged against."""
+    conn = _connect(_settings(settings))
+    try:
+        rows = conn.execute(
+            "SELECT * FROM runs WHERE session_id = ? AND created_at < ? ORDER BY created_at",
+            (run.session_id, run.created_at),
+        ).fetchall()
+    finally:
+        conn.close()
+    return tuple(call for row in rows for call in _row_to_run(row).tool_calls)
+
+
 def get_showcase_traces(*, settings: Settings | None = None) -> list[Run]:
     """Every showcase-flagged run, oldest first — the replay pool (D11)."""
     conn = _connect(_settings(settings))

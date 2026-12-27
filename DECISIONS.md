@@ -3407,3 +3407,42 @@ single /64s to neighbours on one /56 would make them share a cap).
 
 **Revisit trigger:** traces showing one visitor's spend spread over many
 /64s in one /56, which would justify a wider prefix.
+
+## 2026-12-27 — the output guard judges the conversation, and every event of it (§6c)
+
+**Context:** a review before opening the agent to the public ran a scripted
+model through the real chat route and got paper text past the 50-word limit
+three ways. A follow-up turn that called no tool printed 629 words of a paper
+read the turn before, because `answer_guard` compared an answer only with what
+its own turn had retrieved. Tool arguments streamed as the model wrote them:
+632 words went out in a field the schema refuses. A replayed run streamed its
+stored text, which is recorded before the guard. The same one-turn view
+removed a correct citation from a follow-up that named an earlier paper, and
+the 3-quote count restarted at each of a turn's texts, up to nine.
+
+**Decision:** `api/turn_guard.py` stands between the loop's events and the
+wire, for live turns and replays alike, one instance per turn. It judges text
+against every tool call of the session, kept as ids beside the history in
+`session_store.py` and dropped with it on expiry or scope change; a replay
+reads the earlier calls of its session from `traces.db`. One `QuoteBudget`
+covers the turn's texts and its tool arguments. Arguments are shown as the
+tool's closed schema parsed them, or not at all. A tool error is shown as
+"This step failed."; the detail stays in `traces.db`, and argument errors name
+the field and the rule without repeating the value.
+
+**Alternatives rejected:** hardening the text before it is recorded (evals
+need the model's own words, and older rows would stay raw); showing tool
+errors under the quote rule (they embed arguments in repr form, where escaped
+newlines split a verbatim run into pieces below the floor); reading the
+session's calls from `traces.db` for live turns too (that record does not
+reset with the scope, so papers from a dropped history would stay citable).
+
+**Consequence:** a visitor no longer sees why a step failed, only that it did.
+A search query that repeats 15 or more consecutive words of a paper uses up
+one of that paper's three quotes. A model that breaks a passage up with its
+own words every 14 words still evades overlap detection, as before.
+
+**Revisit trigger:** answers visibly short of quotes because queries used the
+budget, or a tool that needs to show more than its validated arguments.
+
+Spec updated: §6c (clarification 2026-12-27), §4c (repository layout).

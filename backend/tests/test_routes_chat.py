@@ -4,6 +4,7 @@ mode. No API ever runs (house rule): the ModelClient is a scripted fake
 wired in via `app.dependency_overrides`."""
 
 import json
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from askrag import traces
 from askrag.api import routes_chat
-from askrag.api.session_store import SessionStore
+from askrag.api.session_store import SessionHistory, SessionStore
 from askrag.api.turn_slots import TurnSlots
 from askrag.config import Settings, get_settings
 from askrag.tools import registry
@@ -542,6 +543,69 @@ def test_no_stream_event_carries_chunk_text(tmp_path, monkeypatch):
             assert set(citation) == {"paper_id", "chunk_ids"}
 
 
+PASSAGE = " ".join(f"alpha{i}" for i in range(200))
+
+
+def _readable_corpus(tmp_path):
+    """Settings over a corpus.db whose one paper, 2505.09388, is PASSAGE."""
+    conn = sqlite3.connect(tmp_path / "corpus.db")
+    conn.execute("CREATE TABLE chunks (chunk_id TEXT, paper_id TEXT, text TEXT)")
+    conn.execute("INSERT INTO chunks VALUES ('c0', '2505.09388', ?)", (PASSAGE,))
+    conn.commit()
+    conn.close()
+    return make_settings(tmp_path, corpus_dir=tmp_path)
+
+
+def test_a_follow_up_turn_is_held_to_what_the_session_already_read(tmp_path, monkeypatch):
+    """Turn 1 reads the paper; turn 2 calls no tool and prints it from context.
+    Judged on turn 2 alone, the whole passage left and its citation did not."""
+    monkeypatch.setattr(
+        registry, "dispatch", lambda name, args, *, scope=None: StubResult({"spans": PASSAGE})
+    )
+    client = ScriptedModelClient(
+        [
+            tool_use_response("c1", name="read_paper", args={"paper_id": "2505.09388"}),
+            text_response("I have read it."),
+            text_response(f"{PASSAGE} (arXiv:2505.09388)"),
+        ]
+    )
+
+    with TestClient(make_app(settings=_readable_corpus(tmp_path), client=client)) as tc:
+        for question in ("read it", "now paste it"):
+            body = {"question": question, "session_id": "s1"}
+            with tc.stream("POST", "/api/chat", json=body) as resp:
+                text = _texts(_sse_data_lines(resp))
+
+    assert text.count("alpha") == 50
+    assert "arXiv:2505.09388" in text
+
+
+def test_no_event_of_a_turn_carries_paper_text_in_arguments_or_errors(tmp_path):
+    """No dispatch stub: the real schema refuses these arguments, and its error
+    used to quote them back."""
+    client = ScriptedModelClient(
+        [
+            tool_use_response("c1", args={"op": "corpus_stats", "note": PASSAGE}),
+            tool_use_response("c2", args={"op": PASSAGE}),
+            tool_use_response("c3", name="read_paper", args={"paper_id": PASSAGE}),
+            text_response("ok"),
+        ]
+    )
+    settings = _readable_corpus(tmp_path)
+    app = make_app(settings=settings, client=client)
+    # The session has read the paper, so its text is there to be recognised.
+    read = traces.ToolCallRecord(name="read_paper", args={"paper_id": "2505.09388"}, ok=True)
+    app.state.session_store.save("s1", SessionHistory(messages=[], tool_calls=(read,)))
+
+    with TestClient(app) as tc:
+        body = {"question": "q", "session_id": "s1"}
+        with tc.stream("POST", "/api/chat", json=body) as resp:
+            events = _sse_data_lines(resp)
+
+    # Fifty words: the one valid argument, cut to a legal quote.
+    assert json.dumps(events).count("alpha") == 50
+
+
 # --- request bounds, client address, concurrent turns -----------------------
 
 
@@ -657,7 +721,7 @@ def test_a_turn_racing_past_the_full_check_ends_with_an_error_event(tmp_path):
     async def drain():
         assert slots.try_acquire()
         async for payload in routes_chat._stream_live_turn(
-            messages=[],
+            history=SessionHistory(messages=[]),
             question="hi",
             session_id="s1",
             ip="1.2.3.4",
