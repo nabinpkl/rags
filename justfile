@@ -297,11 +297,11 @@ deploy-reseed:
     docker volume rm askrag_chroma
     just deploy
 
-# Attack our own agent: every spending and quoting limit, and a paper full of
-# hostile instructions, against a scripted model that obeys all of it. Free and
-# offline; `just attack --live` also asks the real model, for a few cents.
-attack *ARGS:
-    uv run --env-file backend/.env python -m evals.attack_agent {{ARGS}}
+# How well the agent's defences hold: every spending and quoting limit, and a
+# paper full of hostile instructions, with a scripted model that obeys all of it.
+# Free and offline; `just defence --live` also asks the real model, for a few cents.
+defence *ARGS:
+    uv run --env-file backend/.env python -m evals.agent_defence {{ARGS}}
 
 # Backend tests only (pytest via uv; extra args pass through)
 be-test *ARGS:

@@ -6,7 +6,7 @@ Row 1 (`read_paper`'s model-facing deep read) is deliberately untouched: the
 re-applying row 4's caps at the model-read boundary would break a real deep
 read.
 
-Every test here describes an attack or a leak, not a formatting preference.
+Every test here describes a way paper text could leak, not a formatting preference.
 """
 
 import pytest

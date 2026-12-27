@@ -704,7 +704,7 @@ and where shadcn/Tailwind v4 tooling is first-class; static export keeps its
 footprint on the VPS at "files behind Caddy," which preserves the flat-cost,
 no-extra-process posture. A flat-cost VPS is the only hosting model where a
 public agentic endpoint can't surprise-bill you — usage-priced serverless
-*is* the denial-of-wallet attack surface (compute dimension of D11). Full
+*is* the denial-of-wallet risk (compute dimension of D11). Full
 control of Docker is required by D10; most PaaS sandboxing options replace
 our sandbox story with a vendor's.
 
@@ -2087,7 +2087,7 @@ agent loop are the make-or-break; UI is work but not risk).
    venue-rigor trend plot demo works end-to-end.*
 6. **Hardening + deploy** — budget layers, replay mode, sanitization pass,
    VPS + Caddy, backups, admin page. *Exit: public URL, caps
-   verified by attacking it ourselves.*
+   verified by testing them ourselves.*
 7. **Write-up** — architecture doc mirroring these decision records, eval
    results, threat model, "what I'd change at 10× scale." *Exit: the README
    is the portfolio piece.*

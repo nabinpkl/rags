@@ -162,7 +162,7 @@ tracked as GitHub issues.
   `deploy/README.md`. How this host publishes the site is private: it lives in
   `deploy/private/` (gitignored), and nothing committed, no issue and no PR
   names it.
-- Self-attack (#38): `just attack` runs every limit and a hostile paper against
+- Agent defence (#38): `just defence` tries every limit and a hostile paper with
   a scripted model that obeys everything, free and offline; its cases are also
   evals tests. `--live` adds the real model, for a few cents.
   <!-- Update this section as recipes land; wrong commands are worse than none. -->

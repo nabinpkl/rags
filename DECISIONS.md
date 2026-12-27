@@ -828,7 +828,7 @@ first target for a budget-capped anonymous-by-design agent endpoint.
 
 **Alternatives rejected:** *binding Caddy to a routable address* (plain HTTP,
 and one more listener to guard); *public deploy now* (that is #37, and it
-wants the compliance + self-attack checklist in #38 done first).
+wants the compliance + agent-defence checklist in #38 done first).
 
 **Consequence:** publishing the port is a step outside compose. The runbook is
 `deploy/README.md`.
@@ -2554,7 +2554,7 @@ papers, 76 chunks):
 
 And the cap still bites, against real chunk text:
 
-| attack | outcome |
+| tried | outcome |
 |---|---|
 | 200/120/60-word verbatim dump | truncated to exactly 50 words |
 | the same dump uppercased and re-wrapped | truncated — normalization defeats laundering |
