@@ -92,9 +92,9 @@ function Demo() {
       reader={paper ? <PaperSplitView /> : undefined}
       aside={
         agentEnabled() && (
-        // On demand at every width: the sheet follows the overlay below
-        // `lg:`, the column follows its own flag above it, and the one
-        // ChatPanel stays mounted through both (it owns the SSE stream).
+        // The sheet follows the overlay below `lg:`, the column follows its
+        // own flag above it (open to start with), and the one ChatPanel stays
+        // mounted through both (it owns the SSE stream).
         <DrawerPanel
           dockAt="lg"
           side="right"

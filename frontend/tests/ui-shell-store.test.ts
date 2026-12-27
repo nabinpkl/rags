@@ -14,8 +14,13 @@ describe("useUiShellStore", () => {
     expect(useUiShellStore.getState().overlay).toBe("none");
   });
 
-  it("keeps the docked agent column closed until asked, apart from the overlay", () => {
-    expect(useUiShellStore.getState().agentColumn).toBe(false);
+  it("loads with the agent beside the list on a wide screen, and nothing over it on a phone", () => {
+    const { agentColumn, overlay } = useUiShellStore.getInitialState();
+    expect(agentColumn).toBe(true);
+    expect(overlay).toBe("none");
+  });
+
+  it("keeps the docked agent column apart from the overlay", () => {
     useUiShellStore.getState().setAgentColumn(true);
     useUiShellStore.getState().closeOverlay();
     expect(useUiShellStore.getState().agentColumn).toBe(true);

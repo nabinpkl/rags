@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
 import { useAgentSessionStore } from "@/stores/agent-session-store";
 
 /** Opens and closes the agent at every width: a docked column from `lg:` up,
- * a sheet below. The agent is on demand, so this is the only way in.
+ * a sheet below. The column starts open and the sheet starts closed, so this
+ * is the way back to either.
  *
  * It carries a live dot while a turn runs, because a closed panel hides
  * every other sign that one is running, including while the reader looks at

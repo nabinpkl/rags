@@ -23,7 +23,9 @@ export type ShellOverlay = "none" | "filters" | "agent";
 
 interface UiShellState {
   overlay: ShellOverlay;
-  /** Closed until asked for: the agent is on demand, not a fixed column. */
+  /** Open from the first load: the agent is what the demo is there to show.
+   * The sheet is not (`overlay` starts at "none"), since on a narrow screen it
+   * would cover the list before anyone saw there was one. */
   agentColumn: boolean;
   setAgentColumn: (open: boolean) => void;
   openFilters: () => void;
@@ -34,7 +36,7 @@ interface UiShellState {
 
 export const useUiShellStore = create<UiShellState>((set) => ({
   overlay: "none",
-  agentColumn: false,
+  agentColumn: true,
   setAgentColumn: (open) => set({ agentColumn: open }),
   openFilters: () => set({ overlay: "filters" }),
   openAgent: () => set({ overlay: "agent" }),
