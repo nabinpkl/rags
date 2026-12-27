@@ -47,6 +47,27 @@ Mark a few good runs before turning the agent on: they are what a visitor sees
 once the day's live budget is spent (D11). With none marked, the panel says the
 budget is spent and answers nothing.
 
+## Backups
+
+`deploy/backup-traces.sh` copies the run history out of the container, checks
+the copy, and keeps the last 30 in `~/backups/askrag`. The container cannot
+reach that folder. Everything else the stack writes can be rebuilt: the index
+copy with `just deploy-reseed`, and the card images on request.
+
+Run it every night from the host's scheduler (cron or a systemd timer). It exits
+with an error when a copy is corrupt, or has fewer runs than the fullest one
+kept, which is what a wiped history looks like; no old copy is deleted then.
+
+To restore a copy:
+
+```bash
+just deploy-down
+gunzip -c ~/backups/askrag/traces-<time>.db.gz > /tmp/traces.db
+docker run --rm -v askrag_traces:/state -v /tmp/traces.db:/in.db:ro alpine:3.22 sh -c \
+  'rm -f /state/traces.db-wal /state/traces.db-shm && cp /in.db /state/traces.db && chown -R 10001:10001 /state'
+just deploy
+```
+
 ## Publishing it
 
 Put any HTTPS reverse proxy in front of the loopback port. Host-specific

@@ -1813,7 +1813,7 @@ rags/
 │   ├── Caddyfile                    # TLS, static frontend, /api reverse proxy (SSE flush), /admin basic-auth
 │   ├── .env.example                 # every secret/setting the box needs, documented, no values
 │   ├── README.md                    # deploy runbook (D13 amendment)
-│   └── backup.sh                    # nightly rclone of corpus.db, chroma/, traces.db (D13)
+│   └── backup-traces.sh             # copies traces.db out of its container, nightly (D13); the rest can be rebuilt
 └── e2e/
     └── demo-flow.spec.ts            # Playwright smoke: load explorer → ask agent → citation opens viewer (against deployed URL)
 ```
