@@ -4,7 +4,7 @@ import { fetchEventSource } from "@microsoft/fetch-event-source";
 import { useCallback, useRef } from "react";
 import { API_BASE_URL } from "@/lib/api-client";
 import { parseSseEvent } from "@/lib/sse";
-import { CONNECTION_LOST, reasonForRefusal } from "@/lib/unanswered-reasons";
+import { CONNECTION_LOST, isSessionOver, reasonForRefusal } from "@/lib/unanswered-reasons";
 import { useAgentSessionStore } from "@/stores/agent-session-store";
 
 /** The SINGLE SSE connection owner (frontend rules: state management). POSTs
@@ -57,15 +57,15 @@ export function useAgentStream() {
             // A refusal is a plain JSON error, not a stream (routes_chat.py),
             // or HTML when something in front of the API answered.
             const body: unknown = await response.json().catch(() => null);
-            failTurn(reasonForRefusal(response.status, body));
+            failTurn(reasonForRefusal(response.status, body), isSessionOver(body));
             throw new Error(`askrag: chat request failed with ${response.status}`);
           }
 
           if (response.headers.get("X-AskRAG-Mode") === "replay") {
-            // Header values are percent-encoded (routes_chat.py: reasons
-            // aren't ASCII-only, HTTP header values are Latin-1-only).
-            const reasonHeader = response.headers.get("X-AskRAG-Reason");
-            setReplay(reasonHeader ? decodeURIComponent(reasonHeader) : "");
+            // Percent-encoded by routes_chat.py: neither is ASCII-only, and
+            // HTTP header values are Latin-1-only.
+            const decoded = (name: string) => decodeURIComponent(response.headers.get(name) ?? "");
+            setReplay(decoded("X-AskRAG-Reason"), decoded("X-AskRAG-Question"));
           }
         },
 

@@ -113,4 +113,27 @@ describe("ChatPanel after a turn with no answer", () => {
     expect(screen.getByRole("button", { name: /^ask$/i })).toBeEnabled();
     expect(screen.getByText(/answering other questions/)).toBeInTheDocument();
   });
+
+  it("starts over from the session limit with the question kept and focused", () => {
+    render(<ChatPanel />);
+    act(() => {
+      useAgentSessionStore.getState().startTurn("one too many");
+      useAgentSessionStore.getState().failTurn("This session reached its limit.", true);
+    });
+    act(() => screen.getByRole("button", { name: "New session" }).click());
+    const composer = screen.getByRole("textbox", { name: /question for the agent/i });
+    expect(composer).toHaveValue("one too many");
+    expect(composer).toHaveFocus();
+    expect(screen.queryByText(/reached its limit/)).toBeNull();
+  });
+
+  it("marks a recorded turn, so it never reads as the visitor's own question", () => {
+    render(<ChatPanel />);
+    act(() => {
+      useAgentSessionStore.getState().startTurn("mine");
+      useAgentSessionStore.getState().setReplay("The budget is spent.", "what is attention?");
+    });
+    expect(screen.getByText("Recorded question")).toBeInTheDocument();
+    expect(screen.getByText("what is attention?")).toBeInTheDocument();
+  });
 });

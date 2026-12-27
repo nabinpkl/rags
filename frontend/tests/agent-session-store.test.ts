@@ -101,7 +101,7 @@ describe("agent-session-store — status is one discriminated union", () => {
   });
 
   it("setReplay drives mode, not status", () => {
-    useAgentSessionStore.getState().setReplay("showcase session");
+    useAgentSessionStore.getState().setReplay("showcase session", "a recorded question");
     expect(useAgentSessionStore.getState().mode).toEqual({
       kind: "replay",
       reason: "showcase session",
@@ -117,7 +117,7 @@ describe("agent-session-store — mode is orthogonal to status (round 2 regressi
   it("mode stays replay across a full turn of applyEvent calls", () => {
     const { startTurn, applyEvent, setReplay } = useAgentSessionStore.getState();
     startTurn("q");
-    setReplay("showcase session");
+    setReplay("showcase session", "a recorded question");
     expect(useAgentSessionStore.getState().mode).toEqual({
       kind: "replay",
       reason: "showcase session",
@@ -142,10 +142,25 @@ describe("agent-session-store — mode is orthogonal to status (round 2 regressi
     });
   });
 
+  it("shows the recorded question over a recorded answer and gives the visitor's back", () => {
+    const state = () => useAgentSessionStore.getState();
+    state().startTurn("my own question");
+    state().setReplay("The budget is spent.", "what is attention?");
+    expect(state().turns[0]).toMatchObject({ question: "what is attention?", recorded: true });
+    expect(state().draft).toBe("my own question");
+
+    // Text typed since the question was sent is newer than the question.
+    state().reset();
+    state().startTurn("my own question");
+    state().setDraft("something newer");
+    state().setReplay("The budget is spent.", "what is attention?");
+    expect(state().draft).toBe("something newer");
+  });
+
   it("startTurn resets mode to live, so a later live turn isn't stuck replay", () => {
     const { startTurn, setReplay } = useAgentSessionStore.getState();
     startTurn("first question");
-    setReplay("showcase session");
+    setReplay("showcase session", "a recorded question");
     expect(useAgentSessionStore.getState().mode).toEqual({
       kind: "replay",
       reason: "showcase session",
@@ -412,6 +427,22 @@ describe("agent-session-store — a turn that ends without an answer", () => {
     expect(state().draft).toBe("q");
     // Not "no paper text was retrieved": the turn never got to say.
     expect(state().turns[0].retrieved).toBeNull();
+  });
+
+  it("starts a new session without losing the question it gave back", () => {
+    state().setSessionId("s1");
+    state().startTurn("answered");
+    state().applyEvent({ type: "text", text: "Yes." });
+    state().startTurn("one too many");
+    state().failTurn("This session reached its limit.", true);
+    expect(state().status).toMatchObject({ kind: "unanswered", sessionOver: true });
+    state().newSession();
+    expect(state()).toMatchObject({
+      sessionId: null,
+      turns: [],
+      status: { kind: "idle" },
+      draft: "one too many",
+    });
   });
 
   it("clears the notice when the next question is asked", () => {

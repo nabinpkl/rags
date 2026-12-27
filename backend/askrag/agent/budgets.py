@@ -27,6 +27,7 @@ step, tool-call and timeout caps.
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Literal
 
 from askrag import traces
 from askrag.config import Settings, get_settings
@@ -43,10 +44,12 @@ class Verdict(Enum):
 @dataclass(frozen=True)
 class BudgetDecision:
     """A typed, discriminated gate result. ``reason`` is a user-displayable,
-    single-line string for DENY/REPLAY and empty for ALLOW."""
+    single-line string for DENY/REPLAY and empty for ALLOW. ``code`` is set
+    only where the panel can offer a way on: a new session."""
 
     verdict: Verdict
     reason: str = ""
+    code: Literal["session_limit"] | None = None
 
 
 _ALLOW = BudgetDecision(Verdict.ALLOW)
@@ -68,8 +71,8 @@ def check(session_id: str, ip: str, *, settings: Settings | None = None) -> Budg
     ):
         return BudgetDecision(
             Verdict.DENY,
-            f"This session reached its {settings.session_message_cap}-message limit. "
-            "Reload the page to start a new one.",
+            f"This session reached its {settings.session_message_cap}-message limit.",
+            code="session_limit",
         )
 
     ip_hash = traces.hash_ip(ip, settings=settings)

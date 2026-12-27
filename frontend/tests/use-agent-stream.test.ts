@@ -53,6 +53,25 @@ describe("useAgentStream when no answer comes", () => {
     expect(state().turns).toEqual([]);
   });
 
+  it("knows when the session is what ran out, and only then", async () => {
+    await ask(() => Response.json({ reason: "r", code: "session_limit" }, { status: 429 }));
+    expect(state().status).toMatchObject({ sessionOver: true });
+    await ask(() => Response.json({ reason: "r" }, { status: 429 }));
+    expect(state().status).not.toMatchObject({ sessionOver: true });
+  });
+
+  it("replays under the recorded question, percent-encoded in the header", async () => {
+    await ask(() => {
+      const response = stream([{ type: "text", text: "A." }, { ...DONE, stop_reason: "end_turn" }]);
+      response.headers.set("X-AskRAG-Mode", "replay");
+      response.headers.set("X-AskRAG-Reason", encodeURIComponent("The budget is spent."));
+      response.headers.set("X-AskRAG-Question", encodeURIComponent("¿what is “cot”?"));
+      return response;
+    });
+    expect(state().turns[0]).toMatchObject({ question: "¿what is “cot”?", recorded: true });
+    expect(state().draft).toBe("what is attention?");
+  });
+
   it("explains a 429 that is not ours (the edge rate limit answers in HTML)", async () => {
     await ask(() => new Response("<html>rate limited</html>", { status: 429 }));
     expect(reason()).toMatch(/too many questions/i);

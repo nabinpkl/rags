@@ -308,16 +308,23 @@ def _resolve_scope(foundation_id: str | None, settings: Settings) -> tuple[str, 
 
 
 def _refusal(
-    status_code: int, reason: str, *, session_id: str | None = None, retry_after: int | None = None
+    status_code: int,
+    reason: str,
+    *,
+    code: str | None = None,
+    session_id: str | None = None,
+    retry_after: int | None = None,
 ) -> JSONResponse:
     """A turn refused before it starts: a plain HTTP error, so the SSE
-    vocabulary stays untouched. The panel prints `reason` as it is."""
+    vocabulary stays untouched. The panel prints `reason` as it is; `code`
+    names a refusal it can offer a way out of (budgets.BudgetDecision)."""
     headers = {}
     if session_id is not None:
         headers["X-AskRAG-Session-Id"] = session_id
     if retry_after is not None:
         headers["Retry-After"] = str(retry_after)
-    return JSONResponse(status_code=status_code, content={"reason": reason}, headers=headers)
+    content = {"reason": reason} if code is None else {"reason": reason, "code": code}
+    return JSONResponse(status_code=status_code, content=content, headers=headers)
 
 
 @router.post("/api/chat", response_model=None, dependencies=[Depends(require_agent)])
@@ -339,7 +346,7 @@ async def post_chat(
     decision = budgets.check(session_id, ip, settings=settings)
 
     if decision.verdict is budgets.Verdict.DENY:
-        return _refusal(429, decision.reason, session_id=session_id)
+        return _refusal(429, decision.reason, code=decision.code, session_id=session_id)
 
     if decision.verdict is budgets.Verdict.REPLAY:
         pool = traces.get_showcase_traces(settings=settings)
@@ -358,6 +365,9 @@ async def post_chat(
                 # percent-encode so the header never breaks, frontend
                 # decodes with decodeURIComponent().
                 "X-AskRAG-Reason": quote(decision.reason),
+                # What the recorded answer answers. Without it the panel would
+                # show that answer under the visitor's own question.
+                "X-AskRAG-Question": quote(run.question),
                 "X-AskRAG-Session-Id": session_id,
             },
         )

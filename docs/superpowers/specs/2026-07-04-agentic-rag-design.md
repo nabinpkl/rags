@@ -628,6 +628,13 @@ whose every step failed, is refused); while it is empty, a spent budget is a
 the panel prints as is, and a turn that fails or loses its connection says so.
 In each case the question goes back into the composer.
 
+**Amendment (2026-12-27, replays and the session limit).** A replay shows the
+recorded question, marked as recorded, over the recorded answer; the visitor's
+own question goes back into the composer. Only runs the owner asked are marked,
+since the question is published with the answer. The session limit is the one
+refusal with a way on, so it carries `"code": "session_limit"` and the panel
+offers a new session there, keeping the question.
+
 **Revisit when.** Real traffic regularly exhausts the cap (a good problem:
 raise it, or add opt-in BYO-key for power users). Abuse defeats the edge
 rate limit → a bot challenge everywhere.

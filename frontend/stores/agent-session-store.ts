@@ -31,8 +31,9 @@ export type AgentStatus =
   | { kind: "tool_running"; name: string }
   // The turn ended without an answer: refused before it started (a cap, the
   // spent budget, a full house), failed partway, or lost its connection.
-  // `reason` is a sentence for the visitor.
-  | { kind: "unanswered"; reason: string };
+  // `reason` is a sentence for the visitor; `sessionOver` means this session
+  // can take no more questions, and only a new one can.
+  | { kind: "unanswered"; reason: string; sessionOver?: boolean };
 
 // Session mode: set once per turn from the X-AskRAG-Mode response header
 // (use-agent-stream.ts's onopen), independent of turn lifecycle above.
@@ -47,6 +48,8 @@ export interface TimelineEntry {
 export interface Turn {
   id: number;
   question: string;
+  // A replay: the question and the answer are both from a recorded run.
+  recorded: boolean;
   timeline: TimelineEntry[];
   answer: string;
   // How many steps the timeline held when text last arrived. Text that
@@ -127,12 +130,14 @@ export interface AgentSessionState {
   setSessionId: (id: string) => void;
   startTurn: (question: string, scope?: string | null) => void;
   applyEvent: (event: SseEvent) => void;
-  failTurn: (reason: string) => void;
-  setReplay: (reason: string) => void;
+  failTurn: (reason: string, sessionOver?: boolean) => void;
+  setReplay: (reason: string, recordedQuestion: string) => void;
   // Atomically empties and returns confirmedUiActions — the bridge hook's
   // one-shot drain (D-2: apply each newly-confirmed action exactly once).
   drainConfirmedUiActions: () => readonly UiActionEvent[];
   reset: () => void;
+  /** `reset`, keeping what is in the composer. */
+  newSession: () => void;
 }
 
 let nextEntryId = 0; // module-local: React list keys only, never persisted or compared across sessions
@@ -144,8 +149,12 @@ function replaceLastTurn(turns: Turn[], next: Turn): Turn[] {
 /** Ends the open turn with no answer. The question goes back to the composer;
  * the turn stays only if something arrived worth keeping, and then with no
  * step left looking as if it were still running. */
-function withUnansweredTurn(state: AgentSessionState, reason: string): Partial<AgentSessionState> {
-  const status = { kind: "unanswered" as const, reason };
+function withUnansweredTurn(
+  state: AgentSessionState,
+  reason: string,
+  sessionOver = false,
+): Partial<AgentSessionState> {
+  const status = { kind: "unanswered" as const, reason, ...(sessionOver && { sessionOver }) };
   const turn = state.turns[state.turns.length - 1];
   if (!turn) return { status };
   const nothingArrived = turn.timeline.length === 0 && turn.answer.length === 0;
@@ -193,16 +202,21 @@ function mergeCitations(
   return next;
 }
 
-export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
+/** Everything that belongs to one session. The composer's text does not. */
+const NO_SESSION = {
   status: { kind: "idle" },
   mode: { kind: "live" },
   sessionId: null,
   scope: null,
   turns: [],
-  verifiedPaperIds: new Set(),
-  citationsByPaper: new Map(),
+  verifiedPaperIds: new Set<string>(),
+  citationsByPaper: new Map<string, readonly string[]>(),
   pendingCall: null,
   confirmedUiActions: [],
+} satisfies Partial<AgentSessionState>;
+
+export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
+  ...NO_SESSION,
   draft: "",
 
   setDraft: (text) => set({ draft: text }),
@@ -222,6 +236,7 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
         {
           id: nextEntryId++,
           question,
+          recorded: false,
           timeline: [],
           answer: "",
           stepsAtLastText: 0,
@@ -336,10 +351,27 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
       }
     }),
 
-  failTurn: (reason) => set((state) => withUnansweredTurn(state, reason)),
+  failTurn: (reason, sessionOver) =>
+    set((state) => withUnansweredTurn(state, reason, sessionOver)),
   // Sets MODE, not status — applyEvent (above) never touches `mode`, so this
-  // survives the replayed stream's own events for the whole turn.
-  setReplay: (reason) => set({ mode: { kind: "replay", reason } }),
+  // survives the replayed stream's own events for the whole turn. The turn
+  // takes the recorded question, since that is what the answer is to, and the
+  // visitor's own goes back to the composer for when live chat resumes.
+  setReplay: (reason, recordedQuestion) =>
+    set((state) => {
+      const mode = { kind: "replay" as const, reason };
+      const turn = state.turns[state.turns.length - 1];
+      if (!turn) return { mode };
+      return {
+        mode,
+        draft: state.draft || turn.question,
+        turns: replaceLastTurn(state.turns, {
+          ...turn,
+          question: recordedQuestion,
+          recorded: true,
+        }),
+      };
+    }),
 
   drainConfirmedUiActions: () => {
     const { confirmedUiActions } = get();
@@ -347,17 +379,6 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
     return confirmedUiActions;
   },
 
-  reset: () =>
-    set({
-      status: { kind: "idle" },
-      mode: { kind: "live" },
-      sessionId: null,
-      scope: null,
-      turns: [],
-      verifiedPaperIds: new Set(),
-      citationsByPaper: new Map(),
-      pendingCall: null,
-      confirmedUiActions: [],
-      draft: "",
-    }),
+  reset: () => set({ ...NO_SESSION, draft: "" }),
+  newSession: () => set(NO_SESSION),
 }));

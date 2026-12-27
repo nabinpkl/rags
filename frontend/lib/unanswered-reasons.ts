@@ -15,6 +15,13 @@ export function reasonForStop(stopReason: string): string | null {
   return BY_STOP_REASON[stopReason] ?? null;
 }
 
+/** Whether a refusal is the session's own limit, which a new session lifts
+ * (budgets.BudgetDecision.code). The per-network cap also answers 429, and a
+ * new session would change nothing there. */
+export function isSessionOver(body: unknown): boolean {
+  return typeof body === "object" && body !== null && "code" in body && body.code === "session_limit";
+}
+
 export function reasonForRefusal(status: number, body: unknown): string {
   if (typeof body === "object" && body !== null && "reason" in body) {
     const { reason } = body;

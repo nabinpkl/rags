@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass
+from urllib.parse import unquote
 
 import anyio
 from fastapi import FastAPI, Request
@@ -223,6 +224,7 @@ def test_deny_returns_429_with_reason(tmp_path):
     assert resp.status_code == 429
     body = resp.json()
     assert "reason" in body and body["reason"]
+    assert body["code"] == "session_limit"
 
 
 # --- REPLAY: streams a seeded showcase trace through the same shape --------
@@ -233,7 +235,7 @@ def test_replay_streams_a_seeded_showcase_trace_with_mode_header(tmp_path):
     traces.record_run(
         session_id="demo",
         ip="127.0.0.1",
-        question="what is cot?",
+        question="¿what is “cot”?",
         answer_text="Chain of thought is a prompting technique.",
         tokens_in=100,
         tokens_out=20,
@@ -246,10 +248,12 @@ def test_replay_streams_a_seeded_showcase_trace_with_mode_header(tmp_path):
     app = make_app(settings=settings, client=ScriptedModelClient([]))
 
     with TestClient(app) as tc:
-        with tc.stream("POST", "/api/chat", json={"question": "what is cot?"}) as resp:
+        with tc.stream("POST", "/api/chat", json={"question": "my own question"}) as resp:
             assert resp.status_code == 200
             assert resp.headers["x-askrag-mode"] == "replay"
             assert resp.headers["x-askrag-reason"]
+            # The recorded question, not the visitor's: the answer belongs to it.
+            assert unquote(resp.headers["x-askrag-question"]) == "¿what is “cot”?"
             events = _sse_data_lines(resp)
 
     assert [e["type"] for e in events] == [

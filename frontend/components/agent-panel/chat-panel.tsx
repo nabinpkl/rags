@@ -58,6 +58,7 @@ export function ChatPanel({
   const setQuestion = useAgentSessionStore((state) => state.setDraft);
   const inputRef = useRef<HTMLInputElement>(null);
   const startersLabelId = useId();
+  const newSession = useAgentSessionStore((state) => state.newSession);
   const status = useAgentSessionStore((state) => state.status);
   const mode = useAgentSessionStore((state) => state.mode);
   const turns = useAgentSessionStore((state) => state.turns);
@@ -73,6 +74,12 @@ export function ChatPanel({
     if (!trimmed || busy) return;
     setQuestion("");
     void ask(trimmed, scope?.foundationId);
+  }
+
+  function handleNewSession() {
+    newSession();
+    // The question is waiting in the composer, so that is where to go next.
+    inputRef.current?.focus();
   }
 
   return (
@@ -166,6 +173,11 @@ export function ChatPanel({
             !turn.timeline.some((entry) => entry.result === null);
           return (
             <div key={turn.id} className="flex flex-col gap-4">
+              {turn.recorded && (
+                // The bubble sits where the visitor's own words go, so a
+                // question they did not ask has to say so.
+                <p className="text-machine-muted -mb-3 self-end text-[12px]">Recorded question</p>
+              )}
               <p className="bg-machine-2 max-w-[85%] self-end rounded-2xl rounded-br-md px-3.5 py-2.5 text-[14px] leading-relaxed text-pretty">
                 {turn.question}
               </p>
@@ -201,7 +213,7 @@ export function ChatPanel({
         })}
       </div>
 
-      <TurnNotice mode={mode} status={status} />
+      <TurnNotice mode={mode} status={status} onNewSession={handleNewSession} />
 
       <form
         onSubmit={handleSubmit}

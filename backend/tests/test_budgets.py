@@ -70,6 +70,9 @@ def test_session_cap_allows_up_to_limit_then_denies(settings):
     denied = budgets.check(SESSION, IP, settings=settings)
     assert denied.verdict is Verdict.DENY
     assert "session" in denied.reason.lower()
+    # A new session is the way out, so the panel has to be able to tell this
+    # cap from the per-network one, where a new session would change nothing.
+    assert denied.code == "session_limit"
 
 
 # --- per-IP daily spend cap trips at its exact boundary ----------------------

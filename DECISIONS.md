@@ -3511,3 +3511,28 @@ declares it, and the import would fail the day that code path is used).
 or any use of a Chroma server, a Chroma HTTP client or `ORJSONResponse`.
 
 Spec updated: no.
+
+## 2026-12-27 — a replay shows its own question; the session limit offers a new session (D11)
+
+**Context:** a replayed answer appeared under the question the visitor had just
+typed, which it does not answer. And the session limit told the visitor to
+reload the page, which threw away the question it had just handed back.
+
+**Decision:** `X-AskRAG-Question` carries the recorded question, percent-encoded
+like the reason. The panel puts it over the answer with the label "Recorded
+question" and returns the visitor's own to the composer. The session limit's
+refusal has `code: "session_limit"`, and the notice then has a "New session"
+button that clears the transcript and keeps the composer.
+
+**Alternatives rejected:** a new event in the stream for the question (the
+vocabulary is mirrored in two places for a value known before the stream
+starts); picking the recorded run closest to the visitor's question (it would
+still be an answer to something else); a "New session" control that is always in
+the header (it clears the transcript, and a stray press could not be undone).
+
+**Consequence:** a marked run's question is published, so only the owner's own
+questions are marked (`just showcase` says so).
+
+**Revisit trigger:** visitors who want a new session before the limit.
+
+Spec updated: D11 (amendment 2026-12-27, replays and the session limit).

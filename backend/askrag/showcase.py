@@ -5,6 +5,9 @@ live budget is spent (D11, §4c decision 3).
     just showcase mark <run_id>    add one to the pool
     just showcase unmark <run_id>  take it out
 
+A marked run is shown whole, its question included, so mark questions you asked
+yourself and never a visitor's.
+
 Works on the traces.db this process is configured with; `just deploy-showcase`
 runs the same command inside the api container, on the site's own runs.
 """
