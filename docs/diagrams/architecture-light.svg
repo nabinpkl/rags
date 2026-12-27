@@ -1,115 +1,109 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 804" width="840" height="804" role="img" aria-labelledby="t">
-  <title id="t">askRAG architecture</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 796" width="840" height="796" role="img" aria-labelledby="t">
+  <title id="t">askRAG: the agent loop and the RAG pipeline behind its search tool</title>
   <!-- README image, one file per GitHub theme. The two files share every shape
        and differ only in the colours in the style block: change geometry in
        both. Colours are the site's own, from frontend/app/globals.css. -->
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-weight: 700; text-anchor: middle; }
-    .label { fill: #1a2128; font-size: 36px; }
+    .label { fill: #1a2128; font-size: 32px; }
     .tool-label { fill: #0e5f56; font-size: 32px; }
+    .section { fill: #0e5f56; font-size: 52px; text-anchor: start; }
     .agent-label { fill: #eafaf6; font-size: 52px; }
-    .amber-label { fill: #8a5a0f; font-size: 36px; }
     .icon { fill: none; stroke: #1a2128; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
-    .icon-fill { fill: #1a2128; }
     .accent { fill: #12a38f; }
-    .accent-line { fill: none; stroke: #12a38f; stroke-width: 7; stroke-linecap: round; }
+    .accent-line { fill: none; stroke: #12a38f; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
     .tile { fill: #e2efec; }
+    .panel { fill: #f3f7f6; stroke: #c9d6d3; stroke-width: 2; }
     .tool { fill: none; stroke: #0e5f56; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
-    .tool-fill { fill: #0e5f56; }
     .hub { fill: #0e5f56; }
     .loop { fill: none; stroke: #57d4bd; stroke-width: 9; }
     .loop-head { fill: #57d4bd; }
     .flow { fill: none; stroke: #5d6870; stroke-width: 8; }
     .flow-head { fill: #5d6870; }
-    .amber { fill: none; stroke: #c9821a; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
-    .direct { fill: none; stroke: #c9821a; stroke-width: 9; stroke-dasharray: 20 14; }
-    .direct-head { fill: #c9821a; }
   </style>
   <defs>
     <marker id="flow" viewBox="0 0 24 30" refX="1" refY="15" markerWidth="24" markerHeight="30" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="flow-head" d="M0 0 24 15 0 30Z"/></marker>
     <marker id="loop" viewBox="0 0 24 32" refX="1" refY="16" markerWidth="24" markerHeight="32" markerUnits="userSpaceOnUse" orient="auto"><path class="loop-head" d="M0 0 24 16 0 32Z"/></marker>
-    <marker id="direct" viewBox="0 0 28 36" refX="1" refY="18" markerWidth="28" markerHeight="36" markerUnits="userSpaceOnUse" orient="auto"><path class="direct-head" d="M0 0 28 18 0 36Z"/></marker>
+    <clipPath id="overlap"><circle cx="545" cy="600" r="28"/></clipPath>
   </defs>
 
-  <!-- PDFs: arXiv to the browser, never through us -->
-  <path class="direct" d="M664 62H224" marker-end="url(#direct)"/>
-  <text class="amber-label" x="430" y="40">PDFs</text>
-
-  <!-- browser -->
-  <rect class="accent" x="140" y="42" width="38" height="64" rx="4"/>
-  <rect class="icon" x="60" y="14" width="120" height="94" rx="13"/>
-  <path class="icon" d="M60 41H180M80 64H118M80 84H106"/>
-  <text class="label" x="120" y="154">Browser</text>
-
-  <!-- arXiv -->
-  <path class="amber" d="M682 12H736L762 38V108H682ZM736 12V38H762M702 60H742M702 82H742"/>
-  <text class="amber-label" x="720" y="154">arXiv</text>
-
-  <g transform="translate(0 22)">
-  <!-- gateway -->
-  <path class="icon" d="M84 318A32 32 0 0 1 82 254A42 42 0 0 1 162 250A34 34 0 0 1 160 318Z"/>
-  <path class="icon" d="M108 280V272A12 12 0 0 1 132 272V280" style="stroke-width:6"/>
-  <rect class="icon-fill" x="100" y="278" width="40" height="28" rx="5"/>
-  <text class="label" x="120" y="360">Gateway</text>
+  <!-- question -->
+  <path class="icon" d="M66 62H154A14 14 0 0 1 168 76V124A14 14 0 0 1 154 138H112L88 160V138H66A14 14 0 0 1 52 124V76A14 14 0 0 1 66 62Z"/>
+  <path class="accent-line" d="M98 89A12 12 0 1 1 113 101Q110 103 110 108"/>
+  <circle class="accent" cx="110" cy="122" r="5"/>
+  <text class="label" x="110" y="198">Question</text>
 
   <!-- agent loop -->
-  <circle class="hub" cx="420" cy="282" r="112"/>
-  <path class="loop" d="M331.7 249.9A94 94 0 0 1 497 228.1" marker-end="url(#loop)"/>
-  <path class="loop" d="M508.3 314.1A94 94 0 0 1 343 335.9" marker-end="url(#loop)"/>
-  <text class="agent-label" x="420" y="300">Agent</text>
+  <circle class="hub" cx="420" cy="122" r="114"/>
+  <path class="loop" d="M330 89.200A96 96 0 0 1 498.600 67" marker-end="url(#loop)"/>
+  <path class="loop" d="M510 154.800A96 96 0 0 1 341.400 177" marker-end="url(#loop)"/>
+  <text class="agent-label" x="420" y="140">Agent</text>
 
-  <!-- model -->
-  <path class="icon" d="M698 224V212M720 224V212M742 224V212M698 326V314M720 326V314M742 326V314M668 247H656M668 269H656M668 291H656M784 247H772M784 269H772M784 291H772"/>
-  <rect class="icon" x="674" y="223" width="92" height="92" rx="14"/>
-  <rect class="accent" x="698" y="247" width="44" height="44" rx="8"/>
-  <text class="label" x="720" y="372">Claude</text>
+  <!-- answer -->
+  <path class="icon" d="M686 62H774A14 14 0 0 1 788 76V124A14 14 0 0 1 774 138H752V160L728 138H686A14 14 0 0 1 672 124V76A14 14 0 0 1 686 62Z"/>
+  <path class="accent-line" d="M706 101 722 117 755 84"/>
+  <text class="label" x="730" y="198">Answer</text>
 
-  <!-- request path -->
-  <path class="flow" d="M120 170V192" marker-start="url(#flow)" marker-end="url(#flow)"/>
-  <path class="flow" d="M228 282H278" marker-start="url(#flow)" marker-end="url(#flow)"/>
-  <path class="flow" d="M562 282H616" marker-start="url(#flow)" marker-end="url(#flow)"/>
+  <path class="flow" d="M190 100H272" marker-end="url(#flow)"/>
+  <path class="flow" d="M546 100H628" marker-end="url(#flow)"/>
 
-  <!-- tool calls -->
-  <path class="flow" d="M420 394V410Q420 422 408 422H132Q120 422 120 434" marker-end="url(#flow)"/>
-  <path class="flow" d="M332 422Q320 422 320 434" marker-end="url(#flow)"/>
-  <path class="flow" d="M508 422Q520 422 520 434" marker-end="url(#flow)"/>
-  <path class="flow" d="M420 394V410Q420 422 432 422H708Q720 422 720 434" marker-end="url(#flow)"/>
+  <!-- tool calls out, results back -->
+  <path class="flow" d="M420 268V276Q420 290 406 290H134Q120 290 120 302" marker-start="url(#flow)" marker-end="url(#flow)"/>
+  <path class="flow" d="M332 290Q320 290 320 302" marker-end="url(#flow)"/>
+  <path class="flow" d="M508 290Q520 290 520 302" marker-end="url(#flow)"/>
+  <path class="flow" d="M420 268V276Q420 290 434 290H706Q720 290 720 302" marker-end="url(#flow)"/>
 
   <!-- tools -->
-  <rect class="tile" x="28" y="462" width="184" height="118" rx="16"/>
-  <path class="tool" d="M104 478 142 494 125 501 118 518Z"/>
-  <text class="tool-label" x="120" y="562">Drive UI</text>
-  <rect class="tile" x="228" y="462" width="184" height="118" rx="16"/>
-  <path class="tool" d="M296 520V500M320 520V478M344 520V490"/>
-  <text class="tool-label" x="320" y="562">Metadata</text>
-  <rect class="tile" x="428" y="462" width="184" height="118" rx="16"/>
-  <path class="tool" d="M520 486Q506 476 488 478V516Q506 514 520 522Q534 514 552 516V478Q534 476 520 486V520"/>
-  <text class="tool-label" x="520" y="562">Read</text>
-  <rect class="tile" x="628" y="462" width="184" height="118" rx="16"/>
-  <circle class="tool" cx="715" cy="494" r="16"/>
-  <path class="tool" d="M727 506 742 521"/>
-  <text class="tool-label" x="720" y="562">Search</text>
+  <rect class="tile" x="28" y="332" width="184" height="118" rx="16"/>
+  <path class="tool" d="M104 348 142 364 125 371 118 388Z"/>
+  <text class="tool-label" x="120" y="432">Drive UI</text>
+  <rect class="tile" x="228" y="332" width="184" height="118" rx="16"/>
+  <path class="tool" d="M296 390V370M320 390V348M344 390V360"/>
+  <text class="tool-label" x="320" y="432">Metadata</text>
+  <rect class="tile" x="428" y="332" width="184" height="118" rx="16"/>
+  <path class="tool" d="M520 356Q506 346 488 348V386Q506 384 520 392Q534 384 552 386V348Q534 346 520 356V390"/>
+  <text class="tool-label" x="520" y="432">Read</text>
+  <rect class="tile" x="628" y="332" width="184" height="118" rx="16"/>
+  <circle class="tool" cx="715" cy="364" r="16"/>
+  <path class="tool" d="M727 376 742 391"/>
+  <text class="tool-label" x="720" y="432">Search</text>
 
-  <!-- data back to the tools -->
-  <path class="flow" d="M320 656V610" marker-end="url(#flow)"/>
-  <path class="flow" d="M320 652V644Q320 632 332 632H508Q520 632 520 620V610" marker-end="url(#flow)"/>
-  <path class="flow" d="M720 652V610" marker-end="url(#flow)"/>
-  <path class="flow" d="M602 712H636" marker-end="url(#flow)"/>
+  <!-- RAG pipeline: papers to the passages the search tool returns -->
+  <rect class="panel" x="12" y="490" width="816" height="296" rx="22"/>
+  <text class="section" x="40" y="554">RAG</text>
 
-  <!-- stores -->
-  <path class="icon" d="M243 672V758A77 16 0 0 0 397 758V672"/>
-  <ellipse class="icon" cx="320" cy="672" rx="77" ry="16"/>
-  <path class="accent-line" d="M290 705H350M290 721H332"/>
-  <text class="label" x="320" y="758" style="font-size:32px">SQLite</text>
-  <path class="accent-line" d="M407 712H433M420 699V725" style="stroke-width:9"/>
-  <path class="icon" d="M443 672V758A77 16 0 0 0 597 758V672"/>
-  <ellipse class="icon" cx="520" cy="672" rx="77" ry="16"/>
-  <g class="accent"><circle cx="492" cy="716" r="6"/><circle cx="508" cy="704" r="6"/><circle cx="524" cy="718" r="6"/><circle cx="548" cy="706" r="6"/></g>
-  <text class="label" x="520" y="758" style="font-size:32px">Chroma</text>
+  <path class="icon" d="M44 622V680H90M56 606H90L108 624V668H56ZM90 606V624H108"/>
+  <text class="label" x="80" y="742">Papers</text>
+  <path class="flow" d="M120 645H136" marker-end="url(#flow)"/>
+
+  <g class="icon"><rect x="172" y="608" width="30" height="30" rx="6"/><rect x="216" y="652" width="30" height="30" rx="6"/><rect x="172" y="652" width="30" height="30" rx="6"/></g>
+  <rect class="accent" x="213" y="605" width="36" height="36" rx="8"/>
+  <text class="label" x="210" y="742">Chunks</text>
+
+  <!-- the two indexes -->
+  <path class="flow" d="M258 630H262Q274 630 274 618V574Q274 562 286 562H288" marker-end="url(#flow)"/>
+  <path class="flow" d="M258 660H262Q274 660 274 672V690Q274 702 286 702H288" marker-end="url(#flow)"/>
+  <path class="icon" d="M322 522V592A72 13 0 0 0 466 592V522"/>
+  <ellipse class="icon" cx="394" cy="522" rx="72" ry="13"/>
+  <text class="label" x="394" y="579" style="font-size:28px">Keyword</text>
+  <path class="icon" d="M322 662V732A72 13 0 0 0 466 732V662"/>
+  <ellipse class="icon" cx="394" cy="662" rx="72" ry="13"/>
+  <text class="label" x="394" y="719" style="font-size:28px">Vector</text>
+
+  <!-- fusion -->
+  <path class="flow" d="M476 562Q488 562 488 574V633Q488 645 500 645"/>
+  <path class="flow" d="M476 702Q488 702 488 690V657Q488 645 500 645" marker-end="url(#flow)"/>
+  <g transform="translate(17 45)">
+    <circle class="accent" cx="575" cy="600" r="28" clip-path="url(#overlap)"/>
+    <circle class="icon" cx="545" cy="600" r="28"/>
+    <circle class="icon" cx="575" cy="600" r="28"/>
+  </g>
+  <text class="label" x="577" y="742">Fusion</text>
 
   <!-- rerank -->
-  <path class="accent-line" d="M678 672H762" style="stroke-width:13"/>
-  <path class="icon" d="M678 694H742M678 714H718" style="stroke-width:13"/>
-  <text class="label" x="720" y="760">Rerank</text>
-  </g>
+  <path class="accent-line" d="M678 622H762" style="stroke-width:13"/>
+  <path class="icon" d="M678 645H742M678 668H718" style="stroke-width:13"/>
+  <text class="label" x="720" y="742">Rerank</text>
+  <path class="flow" d="M630 645H640" marker-end="url(#flow)"/>
+  <path class="flow" d="M720 600V486" marker-end="url(#flow)"/>
 </svg>
