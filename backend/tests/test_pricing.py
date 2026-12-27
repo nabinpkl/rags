@@ -129,6 +129,19 @@ def test_token_totals_are_billing_tier_agnostic():
     assert cost.tokens_total == 135
 
 
+def test_tokens_added_leaves_out_what_the_question_started_from():
+    """Every call re-sends the conversation so far. A question is held to what
+    it adds to that, or a long session would use up its budget unasked."""
+    cost = TurnCost()
+    assert cost.tokens_added == 0
+    cost.add(FakeUsage(60_000, 100))
+    assert cost.tokens_added == 100
+    cost.add(FakeUsage(70_000, 200))  # 10,000 of tool results came back
+    assert cost.tokens_added == 10_300
+    cost.add(FakeUsage(50_000, 0))  # older results were dropped mid-turn
+    assert cost.tokens_added == 10_300
+
+
 def test_tool_spend_adds_to_a_provider_priced_turn():
     cost = TurnCost()
     cost.add(FakeUsageWithCost(input_tokens=10, output_tokens=5, cost=0.002))

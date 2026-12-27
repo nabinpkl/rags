@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import pytest
 
 from askrag import traces
-from askrag.agent import loop, prompts
+from askrag.agent import context_window, loop, prompts
 from askrag.config import Settings
 from askrag.tools import registry
 
@@ -344,14 +344,95 @@ def test_a_forced_turn_with_no_text_keeps_the_last_answer_and_emits_nothing_new(
 # --- token-budget stop ---------------------------------------------------------
 
 
+class MeteredModelClient:
+    """Like the real one, bills every call for everything it is sent, by a
+    tokenizer that counts a tenth more than the estimate does. `plan` says what
+    to do on each call: a tool name, or the text of an answer."""
+
+    def __init__(self, plan):
+        self._plan = list(plan)
+        self.prompts: list[int] = []
+
+    def create(self, *, system, messages, tools):
+        prompt = int(context_window.estimate_tokens(messages) * 1.1)
+        self.prompts.append(prompt)
+        usage = FakeUsage(input_tokens=prompt, output_tokens=50)
+        if tools is None:
+            return FakeResponse([FakeTextBlock("forced")], "end_turn", usage)
+        step = self._plan.pop(0)
+        if step in registry.TOOLS:
+            block = FakeToolUseBlock(id=f"c{len(self.prompts)}", name=step, input={"q": "x"})
+            return FakeResponse([block], "tool_use", usage)
+        return FakeResponse([FakeTextBlock(step)], "end_turn", usage)
+
+
+def ask(history, question, client, settings):
+    return loop.run_turn(
+        history, question, session_id="s", ip="127.0.0.1", client=client, settings=settings
+    )
+
+
+def test_a_follow_up_keeps_its_tools_after_a_question_that_read_a_lot(tmp_path, monkeypatch):
+    """The live agent, 2026-12-27: one question with six searches left 85K
+    tokens of results in the conversation, over the 80K a question may use, so
+    every follow-up lost its tools before it had asked for one."""
+    big = StubResult({"text": "retrieved passage words " * 12_900})  # about 39K tokens
+    monkeypatch.setattr(registry, "dispatch", lambda name, args, *, scope=None: big)
+    settings = make_settings(tmp_path)
+    first = ask(
+        [], "compare them", MeteredModelClient(["query_metadata"] * 2 + ["Three papers."]), settings
+    )
+    assert first.text == "Three papers."
+
+    follow_up = MeteredModelClient(["read_paper", "Its main idea is trees."])
+    second = ask(first.messages, "read the first one", follow_up, settings)
+
+    assert second.stop_reason is loop.StopReason.END_TURN
+    assert [call.name for call in second.tool_calls] == ["read_paper"]
+    assert second.text == "Its main idea is trees."
+    # The old results are gone from what it starts with, and the answer is not.
+    assert follow_up.prompts[0] <= settings.carried_history_tokens
+    assert "Three papers." in str(second.messages)
+
+
+def test_a_light_conversation_keeps_its_results_for_the_follow_up(tmp_path, monkeypatch):
+    """Trimming is for what will not fit. A follow-up about the passages just
+    read should not have to search for them again."""
+    small = StubResult({"text": "a passage worth asking about"})
+    monkeypatch.setattr(registry, "dispatch", lambda name, args, *, scope=None: small)
+    settings = make_settings(tmp_path)
+    first = ask([], "q", MeteredModelClient(["query_metadata", "Answer."]), settings)
+    second = ask(first.messages, "and then?", MeteredModelClient(["Because."]), settings)
+    assert "a passage worth asking about" in str(second.messages)
+
+
+def test_the_last_question_of_a_long_session_has_the_room_of_the_first(tmp_path, monkeypatch):
+    """Answers are never dropped, so they add up; what the conversation already
+    weighs must not be charged to the question again on every call."""
+    result = StubResult({"text": "word " * 9_000})
+    monkeypatch.setattr(registry, "dispatch", lambda name, args, *, scope=None: result)
+    settings = make_settings(tmp_path)
+    history = []
+    for i in range(14):
+        history += [
+            {"role": "user", "content": f"question {i}"},
+            {"role": "assistant", "content": [{"type": "text", "text": "long answer " * 1_300}]},
+        ]
+    plan = ["query_metadata", "query_metadata", "query_metadata", "Done."]
+    alone = ask([], "q", MeteredModelClient(list(plan)), settings)
+    last = ask(history, "q", MeteredModelClient(list(plan)), settings)
+    assert len(alone.tool_calls) == len(last.tool_calls) == 3
+    assert last.text == "Done."
+
+
 def test_token_budget_stop_forces_a_final_synthesis_turn(tmp_path, monkeypatch):
     monkeypatch.setattr(registry, "dispatch", lambda name, args, *, scope=None: StubResult({}))
     settings = make_settings(tmp_path, message_token_budget=100)
 
     client = ScriptedModelClient(
         [
-            tool_use_response("t1", tokens=(80, 10)),  # 90 total: under budget, continues
-            tool_use_response("t2", tokens=(50, 10)),  # cumulative 150: over budget, stops
+            tool_use_response("t1", tokens=(80, 10)),  # 10 added: under budget, continues
+            tool_use_response("t2", tokens=(180, 10)),  # 120 added: over budget, stops
             text_response("Synthesis under the token budget cap."),
         ]
     )
@@ -499,6 +580,8 @@ def test_one_response_runs_at_most_max_tool_calls_per_step(tmp_path, monkeypatch
     refused = [b for b in results if b.get("is_error")]
     assert len(refused) == 4
     assert all("not run" in b["content"] for b in refused)
+    # Told only that it was refused, the model gave up on the rest of a list.
+    assert all("again now, before you answer" in b["content"] for b in refused)
 
 
 def test_refused_tool_calls_emit_no_events(tmp_path, monkeypatch):

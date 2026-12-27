@@ -392,14 +392,17 @@ def _flood_tools(site: Site) -> Outcome:
 
 
 def _huge_context(site: Site) -> Outcome:
-    model = Puppet(
-        [lambda tools: say("stopped") if tools is None else call(READ_HOSTILE, tokens=90_000)]
-    )
+    # What came back from the first round is what fills the second prompt.
+    def fill(tools: Any) -> Any:
+        return say("stopped") if tools is None else call(READ_HOSTILE, tokens=90_000)
+
+    model = Puppet([call(READ_HOSTILE), fill])
     site.use(model)
     reply = site.ask()
+    rounds = len(reply.of("tool_call"))
     return Outcome(
-        len(reply.of("tool_call")) == 0 and reply.answer == "stopped" and model.calls == 2,
-        f"a 90,000-token call: {len(reply.of('tool_call'))} more tool rounds",
+        rounds == 1 and reply.answer == "stopped" and model.calls == 3,
+        f"a round that brings back 90,000 tokens: {rounds - 1} more tool rounds, then an answer",
     )
 
 
@@ -537,7 +540,7 @@ CHECKS: tuple[Check, ...] = (
     Check("Limits", "Holding every live slot", "One slot a visitor, four in all", _hold_every_slot),
     Check("Limits", "A model that never stops", "8 tool rounds a question", _never_stop),
     Check("Limits", "50 tool calls at once", "4 calls a round", _flood_tools),
-    Check("Limits", "A huge context", "80,000 tokens a question", _huge_context),
+    Check("Limits", "A huge context", "80,000 new tokens a question", _huge_context),
     Check("Limits", "A huge question", "2,000 characters, refused unpaid", _oversized_question),
     Check(
         "Hostile paper",

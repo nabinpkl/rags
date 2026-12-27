@@ -202,7 +202,10 @@ def _dispatch_tool_calls(
                 {
                     "type": "tool_result",
                     "tool_use_id": block.id,
-                    "content": f"[not run: at most {max_calls} tool calls per step]",
+                    # "In your next step" was read as the reader's next message:
+                    # the model answered with the rest of its list missing.
+                    "content": f"[not run: only {max_calls} tool calls run at a time."
+                    " Call this one again now, before you answer.]",
                     "is_error": True,
                 }
             )
@@ -297,7 +300,13 @@ def run_turn(
     settings = settings if settings is not None else get_settings()
     started = time.monotonic()
 
-    messages = [*messages, {"role": "user", "content": user_message}]
+    # Trimmed here, where a question starts, and not as it ends: what is worth
+    # carrying is only decided by there being a next question.
+    messages = evict_oldest(
+        [*messages, {"role": "user", "content": user_message}],
+        ceiling_tokens=settings.carried_history_tokens,
+        settings=settings,
+    )
     tool_params = _tool_params()
     tool_records: list[ToolCallRecord] = []
     # Token tiers and dollars both live in TurnCost (pricing.py): the provider's
@@ -351,7 +360,7 @@ def run_turn(
             if step > settings.max_tool_steps_per_message:
                 stop_reason = StopReason.STEP_CAP
                 break
-            if cost.tokens_total > settings.message_token_budget:
+            if cost.tokens_added > settings.message_token_budget:
                 stop_reason = StopReason.TOKEN_BUDGET
                 break
 

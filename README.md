@@ -104,7 +104,7 @@ The model starts with the question and has to find its own evidence:
    result to the conversation.
 3. The model reads the results. It then calls more tools, for example to reword
    a search or read a paper in depth, or it writes the answer.
-4. After eight rounds of tool calls or 80,000 tokens, the server takes the
+4. After eight rounds of tool calls or 80,000 new tokens, the server takes the
    tools away and the model answers from what it has found.
 
 | Tool | What it does |

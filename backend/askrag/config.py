@@ -402,8 +402,17 @@ class Settings(BaseSettings):
 
     # --- budget caps (D11; every layer server-enforced) --------------------
     # A typical 5-step turn is ~50k in + ~2k out (D3 arithmetic); the
-    # per-message budget bounds the pathological turn, not the typical one.
+    # per-message budget bounds the pathological turn, not the typical one. It
+    # holds a question to what it adds (TurnCost.tokens_added): the
+    # conversation it starts from is re-sent on every call, and charging it for
+    # that left a follow-up with no tools at all. The same number is the
+    # ceiling a prompt is evicted down to.
     message_token_budget: int = 80_000
+    # What a question starts from is held to this: past it, the oldest tool
+    # results of earlier questions are dropped, never the answers. About the
+    # last two searches; the rest can be searched for again for less than
+    # carrying them costs.
+    carried_history_tokens: int = 20_000
     session_message_cap: int = 15
     ip_daily_spend_cap_usd: float = 0.10
     global_daily_spend_cap_usd: float = 0.50  # trips into replay mode (D11)

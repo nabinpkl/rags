@@ -101,7 +101,7 @@ def test_evict_oldest_evicts_oldest_first_and_stops_once_under_ceiling():
 
     first_result = evicted[2]["content"][0]
     second_result = evicted[4]["content"][0]
-    assert first_result["content"] == "[evicted: earlier search_corpus result]"
+    assert first_result["content"] == cw._EVICTED_STUB.format(tool="search_corpus")
     assert second_result["content"] == "y" * 40  # untouched
     assert cw.estimate_tokens(evicted, settings=s) <= ceiling
 
@@ -110,7 +110,9 @@ def test_evict_oldest_stub_names_the_right_tool():
     s = settings()
     messages = make_messages()
     evicted = cw.evict_oldest(messages, ceiling_tokens=200, settings=s)
-    assert "search_corpus" in evicted[2]["content"][0]["content"]
+    stub = evicted[2]["content"][0]["content"]
+    assert "search_corpus" in stub
+    assert "again" in stub  # the text is gone from the prompt, not from the corpus
 
 
 def test_evict_oldest_never_touches_the_current_user_turn():
@@ -127,8 +129,8 @@ def test_evict_oldest_stops_when_nothing_left_to_evict():
     s = settings()
     messages = make_messages()
     evicted = cw.evict_oldest(messages, ceiling_tokens=1, settings=s)
-    assert evicted[2]["content"][0]["content"] == "[evicted: earlier search_corpus result]"
-    assert evicted[4]["content"][0]["content"] == "[evicted: earlier read_paper result]"
+    assert evicted[2]["content"][0]["content"] == cw._EVICTED_STUB.format(tool="search_corpus")
+    assert evicted[4]["content"][0]["content"] == cw._EVICTED_STUB.format(tool="read_paper")
 
 
 def test_evict_oldest_does_not_mutate_the_input_list():

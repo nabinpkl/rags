@@ -121,9 +121,21 @@ class TurnCost:
 
     @property
     def tokens_total(self) -> int:
-        """Everything that occupied context this turn — what the token budget
-        is measured against."""
+        """Everything the provider read and wrote this turn, the re-sent
+        conversation counted once per call."""
         return self.tokens_in + self.out
+
+    @property
+    def tokens_added(self) -> int:
+        """What this question put into its own context, which is what the
+        per-message budget holds it to: every prompt's growth past the first
+        one (system prompt, tools, conversation so far), and every reply. The
+        starting point is bounded by `carried_history_tokens`, and all of it
+        is still paid for: `usd` prices each call whole."""
+        if not self.per_call:
+            return 0
+        start = self.per_call[0].prompt
+        return sum(max(call.prompt - start, 0) + call.out for call in self.per_call)
 
     def usd(self, settings: Settings) -> float:
         return self._model_usd(settings) + self.tool_usd

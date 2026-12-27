@@ -635,6 +635,12 @@ since the question is published with the answer. The session limit is the one
 refusal with a way on, so it carries `"code": "session_limit"` and the panel
 offers a new session there, keeping the question.
 
+**Amendment (2026-12-27, what a question is charged for).** The per-message
+budget holds a question to the tokens it adds, not to the conversation it
+starts from, which every call re-sends and which `usd` still prices in full.
+That starting point is held to `carried_history_tokens`: past it the oldest
+tool results of earlier questions are dropped, never the answers.
+
 **Amendment (2026-12-27, shares of what is shared).** A visitor holds at most
 `chat_max_concurrent_turns_per_visitor` of the live turn slots, keyed like the
 per-IP budget, and is told that a question from their network is still being

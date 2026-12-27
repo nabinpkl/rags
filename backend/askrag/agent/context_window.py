@@ -1,5 +1,6 @@
-"""Evict stale tool results to keep one turn's running message list under the
-per-message token ceiling (D1/D2).
+"""Evict stale tool results: to keep one turn's running message list under the
+per-message token ceiling, and to trim what an earlier question leaves for the
+next one to start from (D1/D2).
 
 Token counts here are a pre-call ESTIMATE (tiktoken, `tokenizer_encoding`)
 used only to decide when to evict; the loop's real cost/budget accounting
@@ -23,7 +24,9 @@ import tiktoken
 
 from askrag.config import Settings, get_settings
 
-_EVICTED_STUB = "[evicted: earlier {tool} result]"
+# Says the way back, because the model reads it: the passage is gone from the
+# prompt, not from the corpus.
+_EVICTED_STUB = "[evicted: earlier {tool} result; call {tool} again if you need it]"
 
 
 def _block_type(block: Any) -> str | None:

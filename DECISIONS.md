@@ -3563,3 +3563,35 @@ still spending.
 cards that fill in visibly slowly.
 
 Spec updated: D11 (amendment 2026-12-27, shares of what is shared).
+
+## 2026-12-27 — a follow-up is charged for what it adds, and starts from a trimmed conversation (D2, D11)
+
+**Context:** the first private run of the real agent over the real corpus. One
+question with six searches left 85K tokens of results in the conversation. The
+per-message budget is 80K and counted every token of every call, so each
+follow-up was over it on its first call: it lost its tools before it had asked
+for one, answered from memory, and still cost $0.017. A long session gets there
+without any heavy question, since answers add up and are re-sent on every call.
+
+**Decision:** `run_turn` trims the conversation as a question starts, with the
+eviction the loop already had: past `carried_history_tokens` (20K, about two
+searches) the oldest tool results go, never the answers. The budget then counts
+`TurnCost.tokens_added`: how far each prompt has grown past the first one, plus
+every reply. Spending is priced as before, call by call and in full. The two
+messages the model reads now say the way on: call the tool again if the result
+is needed, and make a refused fifth call again before answering.
+
+**Alternatives rejected:** a larger budget (the same wall, later, at a higher
+price); dropping every old result (a follow-up about the passage just quoted
+would search for it again); summarizing old results (a model call per question,
+rejected in D2 for the same reason).
+
+**Consequence:** the dearest question is no longer bounded near 240K tokens. At
+the end of a session full of long answers it can reach about 800K, or $0.08; the
+per-network and daily caps are unchanged and stay the backstop.
+
+**Revisit trigger:** traces where the conversation is most of what questions
+cost. Caching the prompt up to the new question would then cut that by most of
+90%.
+
+Spec updated: D11 (amendment 2026-12-27, what a question is charged for).
