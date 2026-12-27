@@ -126,8 +126,6 @@
   .agenthead .dot.replay{background:var(--amber);box-shadow:0 0 8px var(--amber)}
   .agenthead b{font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:600}
   .agenthead .spacer{flex:1}
-  .costbadge{font-family:var(--mono);font-size:11px;color:var(--machine-muted)}
-  .costbadge b{color:var(--amber);font-weight:600}
   .stream{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
   .msg-user{align-self:flex-end;max-width:88%;background:var(--machine2);border:1px solid var(--machine-line);border-radius:8px 8px 2px 8px;padding:8px 12px;font-size:13px}
   .msg-agent{max-width:94%;font-size:13.5px;line-height:1.55;color:#e6ecef}
@@ -250,7 +248,6 @@
     <div class="agenthead">
       <span class="dot" id="statusDot"></span><b id="statusLabel">agent · live</b>
       <span class="spacer"></span>
-      <span class="costbadge">this chat <b id="cost">$0.000</b> · <span id="toks">0</span> tok</span>
     </div>
     <div class="stream" id="stream">
       <div class="msg-agent">Ask about the corpus — I search papers, read them, and pull the numbers, showing each step as I work.<div class="ailabel">answers are AI-generated</div></div>
@@ -467,10 +464,6 @@ document.getElementById('viewPaper').addEventListener('click',e=>{
 
 /* ── agent demo turn ──────────────────────── */
 const stream=document.getElementById('stream');
-let tokens=0,cost=0;
-function bump(tk){tokens+=tk;cost+=tk*0.0000012;
-  document.getElementById('toks').textContent=tokens.toLocaleString();
-  document.getElementById('cost').textContent='$'+cost.toFixed(3);}
 function el(html){const d=document.createElement('div');d.innerHTML=html;const n=d.firstElementChild;stream.appendChild(n);stream.scrollTop=stream.scrollHeight;return n}
 // One timeline step: the tool's friendly label + target, resolving to a done
 // tick. Result details (counts, scores, rows) stay server-side — the live
@@ -481,13 +474,13 @@ function step(label,target,ui){
   setTimeout(()=>{const r=document.createElement('div');r.className='tres';r.textContent='✓ done';row.appendChild(r);stream.scrollTop=stream.scrollHeight},450);
 }
 const SCRIPT=[
- {d:500, f:()=>{bump(3800);step('Searching papers','“end-to-end speech recognition” · cs.CL')}},
- {d:1400,f:()=>{bump(2600);step('Checking corpus stats','cs.CL papers by year')}},
- {d:1500,f:()=>{bump(4100);step('Reading paper','1409.7842')}},
- {d:1500,f:()=>{bump(500);step('Opening in the viewer','1409.7842',true);openPaper('1409.7842',3);
+ {d:500, f:()=>{step('Searching papers','“end-to-end speech recognition” · cs.CL')}},
+ {d:1400,f:()=>{step('Checking corpus stats','cs.CL papers by year')}},
+ {d:1500,f:()=>{step('Reading paper','1409.7842')}},
+ {d:1500,f:()=>{step('Opening in the viewer','1409.7842',true);openPaper('1409.7842',3);
    setTimeout(()=>{const x=document.getElementById('exc0');if(x)x.classList.add('hot')},600)}},
- {d:1300,f:()=>{bump(400);step('Jumping to page','3',true)}},
- {d:1700,f:()=>{bump(2400);el(`<div class="msg-agent">cs.CL is the largest slice of the corpus, and its yearly paper count climbs steadily — the steepest rise comes as end-to-end methods take hold. A landmark example is Deep Speech <span class="cite" data-id="1409.7842" data-v="v3" data-p="3">1409.7842 · p.3</span>, an early end-to-end system: “the phoneme-based system achieves 17.4% WER…” <span class="cite" data-id="1409.7842" data-v="v3" data-p="3">p.3</span> Counts reflect this frozen 2026-07 snapshot of 6,460 papers, not all of arXiv.<div class="ailabel">AI-generated · 5 steps · $0.021</div></div>`)}},
+ {d:1300,f:()=>{step('Jumping to page','3',true)}},
+ {d:1700,f:()=>{el(`<div class="msg-agent">cs.CL is the largest slice of the corpus, and its yearly paper count climbs steadily — the steepest rise comes as end-to-end methods take hold. A landmark example is Deep Speech <span class="cite" data-id="1409.7842" data-v="v3" data-p="3">1409.7842 · p.3</span>, an early end-to-end system: “the phoneme-based system achieves 17.4% WER…” <span class="cite" data-id="1409.7842" data-v="v3" data-p="3">p.3</span> Counts reflect this frozen 2026-07 snapshot of 6,460 papers, not all of arXiv.<div class="ailabel">AI-generated · 5 steps</div></div>`)}},
 ];
 function runDemo(replay){
   if(running)return;running=true;

@@ -1,5 +1,5 @@
 """The SSE event vocabulary (spec §4c) — the ONE place
-`thinking|tool_call|tool_result_summary|ui_action|text|cost|done` are
+`thinking|tool_call|tool_result_summary|ui_action|text|done` are
 defined. `frontend/lib/sse.ts` (#26+) and `replay.py` (later) both mirror
 this module; it stays transport-agnostic on purpose (no `sse-starlette`, no
 FastAPI import) — #30 adds the HTTP/SSE framing on top of what's here.
@@ -9,13 +9,13 @@ Each event is a frozen dataclass with a fixed `type` literal;
 `{type, ...}` shape pinned by `tests/test_sse_events.py` (the contract
 `lib/sse.ts` will be tested against). `translate()` maps
 `askrag.agent.loop.AgentEvent` — the loop's minimal, transport-agnostic
-progress signal — onto this vocabulary; `cost_event`/`done_event` build the
-two members with no loop-emitted `AgentEvent` counterpart (`DONE` already
-carries `stop_reason`/`run_id`, so `done_event` mirrors `translate()`'s
+progress signal — onto this vocabulary; `done_event` mirrors `translate()`'s
 `DONE` mapping for callers that only have a `TurnResult`, plus `citations`
 (D-1, issue #27) — `translate()` can't compute that field itself, since the
-loop's own `AgentEvent(DONE, ...)` carries no `tool_calls` to aggregate;
-`cost` has no `EventKind` at all — the loop never emits interim cost).
+loop's own `AgentEvent(DONE, ...)` carries no `tool_calls` to aggregate.
+
+What a turn cost, in money or in tokens, is not a member: it stays on the
+server, in traces.db and the turn's trace (D11 amendment 2026-12-27).
 """
 
 from collections.abc import Sequence
@@ -32,7 +32,7 @@ class ThinkingEvent:
     """Interim reasoning text. The loop has NO emitter for this today — it
     streams only the final answer (`askrag/agent/loop.py`'s `run_turn`
     never emits a THINKING `EventKind`). Defined anyway because replay.py
-    and the frontend expect the full seven-member vocabulary; stated here
+    and the frontend expect the full vocabulary; stated here
     honestly rather than fabricated from nothing."""
 
     text: str
@@ -92,14 +92,6 @@ class TextEvent:
 
 
 @dataclass(frozen=True)
-class CostEvent:
-    cost_usd: float
-    tokens_in: int
-    tokens_out: int
-    type: Literal["cost"] = "cost"
-
-
-@dataclass(frozen=True)
 class Citation:
     """One paper's cited chunk ids, ids only — no chunk text ever rides the
     stream (§6c row 4/D-1, issue #27 DECISIONS.md: "ids on the wire, text
@@ -126,13 +118,7 @@ class DoneEvent:
 
 
 SseEvent = (
-    ThinkingEvent
-    | ToolCallEvent
-    | ToolResultSummaryEvent
-    | UiActionEvent
-    | TextEvent
-    | CostEvent
-    | DoneEvent
+    ThinkingEvent | ToolCallEvent | ToolResultSummaryEvent | UiActionEvent | TextEvent | DoneEvent
 )
 
 
@@ -196,15 +182,6 @@ def retrieved_content(tool_calls: Sequence[ToolCallRecord]) -> bool:
     return any(
         call.ok and call.name in registry.TOOLS and registry.TOOLS[call.name].scoped
         for call in tool_calls
-    )
-
-
-def cost_event(result: TurnResult) -> CostEvent:
-    """The turn's final cost (no intra-turn per-step cost streaming — that's
-    deferred to #30/frontend, per the turn-only `TurnResult.cost_usd` the
-    loop already computes)."""
-    return CostEvent(
-        cost_usd=result.cost_usd, tokens_in=result.tokens_in, tokens_out=result.tokens_out
     )
 
 

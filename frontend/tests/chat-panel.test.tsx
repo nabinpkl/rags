@@ -18,14 +18,6 @@ beforeEach(() => {
 });
 
 describe("ChatPanel", () => {
-  it("states how far unscoped answers can reach, with the count when it is known", () => {
-    const { rerender } = render(<ChatPanel paperCount={811} />);
-    expect(screen.getByText(/I read these 811 papers and no others/)).toBeInTheDocument();
-
-    rerender(<ChatPanel />);
-    expect(screen.getByText(/I read the papers listed here and no others/)).toBeInTheDocument();
-  });
-
   it("offers a close control only where the panel can be put away", () => {
     const onClose = vi.fn();
     const { rerender } = render(<ChatPanel />);
@@ -133,11 +125,21 @@ describe("ChatPanel paper links", () => {
 });
 
 describe("ChatPanel before the first question", () => {
-  it("says what is saved and who processes it", () => {
+  const disclaimer = "AI can make mistakes. Do not enter personal details.";
+
+  it("shows the disclaimer", () => {
     render(<ChatPanel />);
-    expect(screen.getByText(/questions and answers are saved/i)).toHaveTextContent(
-      /Anthropic and OpenRouter process them/,
+    expect(screen.getByText(disclaimer)).toBeInTheDocument();
+  });
+
+  it("names the papers a scoped chat answers from, above the disclaimer", () => {
+    render(
+      <ChatPanel
+        scope={{ foundationId: "1706.03762", label: "the papers that cite it", starters: [] }}
+      />,
     );
+    const scopeLine = screen.getByText(/Answers come from the papers that cite it/);
+    expect(scopeLine.nextElementSibling).toHaveTextContent(disclaimer);
   });
 });
 

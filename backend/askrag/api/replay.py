@@ -50,11 +50,6 @@ def replay_events(run: Run, guard: TurnGuard) -> Iterator[dict[str, Any]]:
         if sse is not None:
             yield sse_events.serialize(sse)
     yield sse_events.serialize(
-        sse_events.CostEvent(
-            cost_usd=run.cost_usd, tokens_in=run.tokens_in, tokens_out=run.tokens_out
-        )
-    )
-    yield sse_events.serialize(
         sse_events.DoneEvent(
             stop_reason=StopReason.END_TURN.value,
             run_id=run.run_id,

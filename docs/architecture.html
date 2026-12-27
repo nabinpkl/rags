@@ -166,7 +166,7 @@
     <text x="38" y="233" fill="#5c6b76" font-size="10.5">cited-excerpts pane (§6c)</text>
     <rect x="28" y="262" width="192" height="72" rx="2" fill="#e4efec" stroke="#0e5f56"/>
     <text x="38" y="284" fill="#0e5f56" font-weight="700">agent panel</text>
-    <text x="38" y="300" fill="#1f2a33" font-size="10.5">tool timeline · cost badge</text>
+    <text x="38" y="300" fill="#1f2a33" font-size="10.5">tool timeline</text>
     <text x="38" y="315" fill="#1f2a33" font-size="10.5">chat · replay banner</text>
     <text x="28" y="372" fill="#5c6b76" font-size="10.5">zustand ⇄ URL search params</text>
 
@@ -231,7 +231,7 @@
     <text x="250" y="163" fill="#5c6b76" font-size="10">https</text>
     <!-- SSE back -->
     <path d="M430 240 L262 240 L262 262" fill="none" stroke="#0e5f56" stroke-width="1.3" marker-end="url(#arrA)"/>
-    <text x="290" y="233" fill="#0e5f56" font-size="10">SSE: tool_call · ui_action · text · cost</text>
+    <text x="290" y="233" fill="#0e5f56" font-size="10">SSE: tool_call · ui_action · text · done</text>
     <!-- loop to anthropic -->
     <line x1="782" y1="150" x2="850" y2="138" stroke="#0e5f56" stroke-width="1.3" marker-end="url(#arrA)"/>
     <!-- fastapi to embeddings -->
@@ -468,7 +468,7 @@
     <li><span><b>ingest</b> — repo reorg (collector/, corpus/), extract → chunk → embed → indexes; license + version backfill. <em>Exit: corpus queryable via SQLite and Chroma.</em></span></li>
     <li><span><b>retrieval + evals</b> — hybrid search + golden set + <b>just eval</b>. <em>Exit: committed eval table justifying D7/D8.</em></span></li>
     <li><span><b>agent loop (CLI)</b> — loop + all tools except sandbox, driven from a terminal REPL; traces from day one. <em>Exit: multi-hop answer with verified citations in the terminal.</em></span></li>
-    <li><span><b>web app</b> — explorer, split viewer (D9 ladder tested), agent panel with SSE timeline + cost badge. <em>Exit: full demo locally.</em></span></li>
+    <li><span><b>web app</b> — explorer, split viewer (D9 ladder tested), agent panel with SSE timeline. <em>Exit: full demo locally.</em></span></li>
     <li><span><b>sandbox</b> — container + <b>run_python</b> + chart rendering. <em>Exit: the venue-rigor trend plot works end-to-end.</em></span></li>
     <li><span><b>hardening + deploy</b> — budget layers, replay mode, VPS + Caddy, backups. <em>Exit: public URL, caps verified by testing them ourselves.</em></span></li>
     <li><span><b>write-up</b> — decision records, eval results, threat model, "what changes at 10×". <em>Exit: the README is the portfolio piece.</em></span></li>

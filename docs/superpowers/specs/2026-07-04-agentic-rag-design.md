@@ -648,6 +648,10 @@ answered. Uncached card images (D19) render at most
 `thumbnail_max_concurrent_renders` at a time; the rest of a page waits its turn
 and a long queue is a 503. Both hold without the edge rate limit.
 
+**Amendment (2026-12-27, cost stays on the server).** The agent panel shows no
+cost and no token count, and the stream no longer carries them. A visitor is
+told when a limit is reached, in words, and not what a question cost.
+
 **Revisit when.** Real traffic regularly exhausts the cap (a good problem:
 raise it, or add opt-in BYO-key for power users). Abuse defeats the edge
 rate limit → a bot challenge everywhere.
@@ -1740,7 +1744,7 @@ rags/
 │   │   │   ├── turn_guard.py        # the output boundary: every live or replayed event, judged against the whole session (§6c)
 │   │   │   ├── answer_guard.py      # the two §6c rules it applies: quote caps, citation verification
 │   │   │   ├── routes_admin.py      # GET /admin — basic-auth spend/trace dashboard (D13)
-│   │   │   └── sse_events.py        # the SSE event vocabulary: thinking|tool_call|tool_result_summary|ui_action|text|cost|done — single source, mirrored by frontend lib/sse.ts
+│   │   │   └── sse_events.py        # the SSE event vocabulary: thinking|tool_call|tool_result_summary|ui_action|text|done — single source, mirrored by frontend lib/sse.ts
 │   │   ├── agent/
 │   │   │   ├── loop.py              # THE hand-built loop (D1/D2): messages, tool dispatch, step cap, stop conditions
 │   │   │   ├── turn_trace.py        # one trace per question: spans for the turn, model calls, tool calls (D15)
@@ -1833,7 +1837,6 @@ rags/
 │   │   ├── agent-panel/
 │   │   │   ├── chat-panel.tsx       # message list + input; wires use-agent-stream to session store
 │   │   │   ├── tool-timeline.tsx    # live tool-call timeline rendered from SSE events (motion)
-│   │   │   ├── cost-badge.tsx       # running token/$ per conversation, from cost events
 │   │   │   ├── message-markdown.tsx # react-markdown + remark-gfm, raw HTML disabled (§6), verified-citation chips
 │   │   │   └── turn-notice.tsx      # why an answer is a recording, or did not come
 │   │   ├── shell/
@@ -2110,8 +2113,8 @@ page*, which survives intact.
 | **Total** | **~$10–25** | **≤~$22 worst case; ~$8–12 typical** |
 
 Worst case is bounded *by construction* (D11 global cap + flat-cost VPS), not
-by hope. The running per-conversation cost badge in the UI doubles as the
-budget system's public face.
+by hope. What a question cost is not shown to visitors or sent to the browser
+(amended 2026-12-27, D11): it is in `traces.db` and in the question's trace.
 
 **What a turn costs is the provider's number when the provider states one**
 (amended 2026-08-11, issue #81). OpenRouter returns `usage.cost` — the exact
@@ -2143,7 +2146,7 @@ agent loop are the make-or-break; UI is work but not risk).
    a terminal REPL; budget accounting + `traces.db` from day one. *Exit:
    multi-hop question answered with verified citations in the terminal.*
 4. **Web app** — explorer, split-view viewer (D9 ladder tested here), agent
-   panel with SSE timeline + cost badge, `drive_ui`. *Exit: full demo locally.*
+   panel with SSE timeline, `drive_ui`. *Exit: full demo locally.*
 5. **Sandbox** — D10 container + `run_python` + chart rendering. *Exit: the
    venue-rigor trend plot demo works end-to-end.*
 6. **Hardening + deploy** — budget layers, replay mode, sanitization pass,

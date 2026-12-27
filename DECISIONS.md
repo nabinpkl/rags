@@ -3691,3 +3691,30 @@ the reader's browser, as from a list. A paper the agent only opened with
 **Revisit trigger:** `read_paper` recording which passages it returned.
 
 Spec updated: §6c (clarification), §4c tree.
+
+## 2026-12-27 — the agent panel shows no cost, and one short disclaimer (D11)
+
+**Context:** the panel's header showed what each question cost in dollars and
+tokens, from the stream's `cost` event. Its first screen said how many papers
+the agent reads and, below the examples, that questions and answers are saved,
+in what form and who processes them. The owner wants neither: cost and storage
+are internal details, and the text was long for a first screen.
+
+**Decision:** one line under the panel's title, "AI can make mistakes. Do not
+enter personal details." The cost badge is gone, and so is the `cost` event:
+with the badge removed nothing read it, and it would still have put the figure
+in every visitor's network log. Cost stays in `traces.db`, where the budgets
+read it, and in the question's trace. `just defence --live` reads its spend from
+the run store. The Benchmarks page keeps its cost column, which compares search
+methods.
+
+On the Citations page the panel still names the papers its answers come from,
+since they are the ones citing the work the reader picked.
+
+**Alternatives rejected:** hiding the badge and leaving the event on the stream.
+
+**Consequence:** the site does not say that questions are saved.
+
+**Revisit trigger:** accounts, or anything kept that identifies a visitor.
+
+Spec updated: D11 (amendment), §4c tree, §7.

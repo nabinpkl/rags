@@ -76,21 +76,6 @@ describe("parseSseEvent — golden shapes", () => {
     expect(parseSseEvent(raw)).toEqual({ type: "text", text: "There are 6460 papers." });
   });
 
-  it("parses a cost event", () => {
-    const raw = JSON.stringify({
-      type: "cost",
-      cost_usd: 0.0123,
-      tokens_in: 1500,
-      tokens_out: 150,
-    });
-    expect(parseSseEvent(raw)).toEqual({
-      type: "cost",
-      cost_usd: 0.0123,
-      tokens_in: 1500,
-      tokens_out: 150,
-    });
-  });
-
   it("parses a done event", () => {
     const raw = JSON.stringify({
       type: "done",

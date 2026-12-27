@@ -43,13 +43,6 @@ export interface TextEvent {
   text: string;
 }
 
-export interface CostEvent {
-  type: "cost";
-  cost_usd: number;
-  tokens_in: number;
-  tokens_out: number;
-}
-
 // One paper's cited chunk ids, ids only — no chunk text ever rides the
 // stream (§6c row 4/D-1, issue #27 DECISIONS.md: "ids on the wire, text
 // only from the capped GET /api/papers/{id}?chunks= endpoint"). A nested
@@ -76,7 +69,6 @@ export type SseEvent =
   | ToolResultSummaryEvent
   | UiActionEvent
   | TextEvent
-  | CostEvent
   | DoneEvent;
 
 const KNOWN_TYPES: ReadonlySet<SseEvent["type"]> = new Set([
@@ -85,7 +77,6 @@ const KNOWN_TYPES: ReadonlySet<SseEvent["type"]> = new Set([
   "tool_result_summary",
   "ui_action",
   "text",
-  "cost",
   "done",
 ]);
 

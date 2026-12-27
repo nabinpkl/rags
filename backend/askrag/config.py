@@ -28,8 +28,8 @@ class Settings(BaseSettings):
 
     # --- model ids + pricing (D3, D5) -------------------------------------
     agent_model: str = "claude-haiku-5-5"
-    # Pricing feeds budget accounting and the UI cost badge (D3, §7); update
-    # alongside any model change or the caps below lie. Haiku 5.5's rate card
+    # Pricing feeds budget accounting (D3, §7); update alongside any model
+    # change or the caps below lie. Haiku 5.5's rate card
     # (D3 amendments 2026-10-23 and 2026-12-27), 5-minute cache writes.
     agent_usd_per_mtok_in: float = 0.10
     agent_usd_per_mtok_out: float = 0.50

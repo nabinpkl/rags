@@ -55,16 +55,6 @@ def test_text_event_shape():
     assert sse_events.serialize(event) == {"type": "text", "text": "There are 6460 papers."}
 
 
-def test_cost_event_shape():
-    event = sse_events.CostEvent(cost_usd=0.0123, tokens_in=1500, tokens_out=150)
-    assert sse_events.serialize(event) == {
-        "type": "cost",
-        "cost_usd": 0.0123,
-        "tokens_in": 1500,
-        "tokens_out": 150,
-    }
-
-
 def test_done_event_shape():
     event = sse_events.DoneEvent(stop_reason="end_turn", run_id="abc123")
     assert sse_events.serialize(event) == {
@@ -147,7 +137,7 @@ def test_translate_done_maps_to_done_event():
     assert sse_events.translate(event) == sse_events.DoneEvent(stop_reason="end_turn", run_id="r1")
 
 
-# --- cost/done builders from TurnResult ----------------------------------
+# --- the done builder from TurnResult ------------------------------------
 
 
 def _turn_result(
@@ -162,13 +152,6 @@ def _turn_result(
         cost_usd=0.0042,
         run_id=run_id,
         messages=[],
-    )
-
-
-def test_cost_event_from_turn_result():
-    result = _turn_result()
-    assert sse_events.cost_event(result) == sse_events.CostEvent(
-        cost_usd=0.0042, tokens_in=1000, tokens_out=50
     )
 
 

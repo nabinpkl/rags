@@ -151,10 +151,10 @@ def test_switched_off_agent_is_a_404_before_any_client_is_built(tmp_path):
     assert traces.spend_today(settings=settings) == 0
 
 
-# --- ALLOW: streams events in order, closes with cost + done ---------------
+# --- ALLOW: streams events in order, closes with done ----------------------
 
 
-def test_allow_streams_events_in_order_and_closes_with_cost_and_done(tmp_path, monkeypatch):
+def test_allow_streams_events_in_order_and_closes_with_done(tmp_path, monkeypatch):
     monkeypatch.setattr(
         registry, "dispatch", lambda name, args, *, scope=None: StubResult({"n_papers": 6460})
     )
@@ -172,7 +172,6 @@ def test_allow_streams_events_in_order_and_closes_with_cost_and_done(tmp_path, m
         "tool_call",
         "tool_result_summary",
         "text",
-        "cost",
         "done",
     ]
     assert events[0] == {
@@ -267,7 +266,6 @@ def test_replay_streams_a_seeded_showcase_trace_with_mode_header(tmp_path):
         "tool_call",
         "tool_result_summary",
         "text",
-        "cost",
         "done",
     ]
     assert events[2] == {"type": "text", "text": "Chain of thought is a prompting technique."}
@@ -788,7 +786,7 @@ def test_a_turn_racing_past_the_full_check_ends_with_an_error_event(tmp_path):
     assert slots.in_use == 1  # the other turn's slot, untouched
 
 
-def test_a_capped_turn_streams_its_forced_answer_before_cost_and_done(tmp_path, monkeypatch):
+def test_a_capped_turn_streams_its_forced_answer_before_done(tmp_path, monkeypatch):
     monkeypatch.setattr(registry, "dispatch", lambda name, args, *, scope=None: StubResult({}))
     settings = make_settings(tmp_path, max_tool_steps_per_message=1)
     client = ScriptedModelClient(
@@ -800,8 +798,8 @@ def test_a_capped_turn_streams_its_forced_answer_before_cost_and_done(tmp_path, 
         with tc.stream("POST", "/api/chat", json={"question": "q"}) as resp:
             events = _sse_data_lines(resp)
 
-    assert [e["type"] for e in events][-3:] == ["text", "cost", "done"]
-    assert events[-3]["text"] == "forced answer"
+    assert [e["type"] for e in events][-2:] == ["text", "done"]
+    assert events[-2]["text"] == "forced answer"
     assert events[-1]["stop_reason"] == "step_cap"
 
 

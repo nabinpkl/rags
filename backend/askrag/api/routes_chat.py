@@ -202,9 +202,8 @@ async def _run_live_turn(
     def on_event(event: AgentEvent) -> None:
         if event.kind is EventKind.DONE:
             # The route emits the terminal `done` event itself, from the
-            # returned TurnResult, alongside `cost` (which has no AgentEvent
-            # counterpart at all) — forwarding the loop's own internal DONE
-            # here too would double-emit it out of order (before `cost`).
+            # returned TurnResult, which has the citations the loop's own
+            # internal DONE lacks — forwarding that one too would double-emit.
             return
         # §6c row 4 + citation verification, server-side, before anything the
         # model wrote leaves (issue #36). Done HERE rather than in the loop:
@@ -276,7 +275,6 @@ async def _run_live_turn(
         SessionHistory(result.messages, (*history.tool_calls, *result.tool_calls)),
         scope_key,
     )
-    yield {"data": json.dumps(sse_events.serialize(sse_events.cost_event(result)))}
     yield {"data": json.dumps(sse_events.serialize(sse_events.done_event(result)))}
 
 

@@ -6,7 +6,6 @@ import { useAgentStream } from "@/hooks/use-agent-stream";
 import { useAgentSessionStore } from "@/stores/agent-session-store";
 import { cn } from "@/lib/utils";
 import { ToolTimeline } from "@/components/agent-panel/tool-timeline";
-import { CostBadge } from "@/components/agent-panel/cost-badge";
 import { MessageMarkdown, type PaperLink } from "@/components/agent-panel/message-markdown";
 import { TurnNotice } from "@/components/agent-panel/turn-notice";
 
@@ -49,14 +48,10 @@ export interface ChatScope {
  * starters and the server-side paper scope differ. */
 export function ChatPanel({
   scope,
-  paperCount,
   paperLink = DEMO_READER,
   onClose,
 }: {
   scope?: ChatScope;
-  /** Unscoped, the agent reads the indexed set. Its size, when known, goes
-   * in the boundary line so the reader sees how far the answers can reach. */
-  paperCount?: number;
   /** Where the papers in an answer open. Omitted on a page with no reader of
    * its own that knows this chat. */
   paperLink?: PaperLink;
@@ -111,28 +106,26 @@ export function ChatPanel({
           <Sparkles className="size-3.5" />
         </span>
         <h2 className="text-machine-text text-[15px] font-semibold">Agent</h2>
-        <div className="ml-auto flex items-center gap-1">
-          <CostBadge cost={lastTurn?.cost ?? null} />
-          {/* 44px for touch, 36px where a pointer aims at it. */}
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close agent panel"
-              className="text-machine-muted hover:bg-machine-2 hover:text-machine-text flex size-11 items-center justify-center rounded transition-colors motion-reduce:transition-none lg:size-9"
-            >
-              <X className="size-5 lg:size-4" aria-hidden />
-            </button>
-          )}
-        </div>
+        {/* 44px for touch, 36px where a pointer aims at it. */}
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close agent panel"
+            className="text-machine-muted hover:bg-machine-2 hover:text-machine-text ml-auto flex size-11 items-center justify-center rounded transition-colors motion-reduce:transition-none lg:size-9"
+          >
+            <X className="size-5 lg:size-4" aria-hidden />
+          </button>
+        )}
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 py-4">
         {turns.length === 0 && (
           // One composed block, centred in the column so the panel has no
-          // dead middle: what the agent is, how far it reaches, and what to
-          // try. The starters are plain rows rather than boxed buttons, so
-          // the block reads as one object and not as a stack of cards.
+          // dead middle: what the agent is, what to know before typing, and
+          // what to try. The starters are plain rows rather than boxed
+          // buttons, so the block reads as one object and not as a stack of
+          // cards.
           <div className="my-auto flex flex-col py-6">
             <span
               className="bg-machine-2 border-machine-line text-machine-text grid size-14 place-items-center rounded-2xl border"
@@ -143,10 +136,13 @@ export function ChatPanel({
             <p className="text-machine-text mt-5 text-[22px] leading-tight font-semibold text-balance">
               Ask about these papers
             </p>
+            {scope && (
+              <p className="text-machine-muted mt-2 text-[14px] leading-relaxed text-pretty">
+                Answers come from {scope.label}.
+              </p>
+            )}
             <p className="text-machine-muted mt-2 text-[14px] leading-relaxed text-pretty">
-              {scope
-                ? `Answers come from ${scope.label}, and every step shows here with its cost.`
-                : `I read ${paperCount === undefined ? "the papers listed here" : `these ${paperCount.toLocaleString()} papers`} and no others. Every search and read shows here with its cost.`}
+              AI can make mistakes. Do not enter personal details.
             </p>
             <p id={startersLabelId} className="text-machine-muted mt-7 text-[13px] font-medium">
               Try asking
@@ -171,13 +167,6 @@ export function ChatPanel({
                 </li>
               ))}
             </ul>
-            {/* Said before the first question, since that is the last moment
-                it can change what someone types. */}
-            <p className="text-machine-muted mt-7 text-[12px] leading-relaxed text-pretty">
-              Questions and answers are saved with a scrambled form of your network address, for
-              the daily limits. Anthropic and OpenRouter process them, so please leave out personal
-              details.
-            </p>
           </div>
         )}
         {turns.map((turn) => {

@@ -55,12 +55,11 @@ def make_run(
     )
 
 
-def test_replay_with_no_tool_calls_yields_text_cost_done():
+def test_replay_with_no_tool_calls_yields_text_then_done():
     run = make_run()
     events = replayed(run)
     assert events == [
         {"type": "text", "text": run.answer_text},
-        {"type": "cost", "cost_usd": 0.012, "tokens_in": 1000, "tokens_out": 200},
         {
             "type": "done",
             "stop_reason": StopReason.END_TURN.value,
@@ -131,7 +130,6 @@ def test_replay_orders_multiple_tool_calls_before_the_text_event():
         "tool_call",
         "tool_result_summary",
         "text",
-        "cost",
         "done",
     ]
 

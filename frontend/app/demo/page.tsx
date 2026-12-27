@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo } from "react";
 
@@ -13,7 +12,6 @@ import { useAgentPanel } from "@/hooks/use-agent-panel";
 import { useDriveUi } from "@/hooks/use-drive-ui";
 import { useViewerUrlSync } from "@/hooks/use-viewer-url-sync";
 import { agentEnabled } from "@/lib/agent-flag";
-import { fetchCatalogFacets } from "@/lib/api-client";
 import { useAgentSessionStore } from "@/stores/agent-session-store";
 import { useUiShellStore } from "@/stores/ui-shell-store";
 import { useViewerStore } from "@/stores/viewer-store";
@@ -63,14 +61,6 @@ function Demo() {
     if (session.turns.length > 0 && session.scope !== null) session.reset();
   }, []);
 
-  // The unfiltered count, for the agent's boundary line. Same key as the
-  // list's facets query at rest, so the two share one request.
-  const { data: scopeFacets } = useQuery({
-    queryKey: ["catalog-facets", undefined, undefined, undefined, "indexed"],
-    queryFn: () => fetchCatalogFacets({ holding: "indexed" }),
-  });
-  const paperCount = scopeFacets?.holdings.find((bucket) => bucket.value === "indexed")?.papers;
-
   // In place, carrying the filter: closing the paper returns to this list.
   const readerHref = useCallback(
     (arxivId: string) => {
@@ -114,7 +104,7 @@ function Demo() {
           onClose={agentPanel.close}
           className="w-full sm:w-[420px] lg:h-full lg:w-[420px] lg:shrink-0"
         >
-          <ChatPanel paperCount={paperCount} paperLink={paperLink} onClose={agentPanel.close} />
+          <ChatPanel paperLink={paperLink} onClose={agentPanel.close} />
         </DrawerPanel>
         )
       }

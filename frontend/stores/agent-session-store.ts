@@ -5,7 +5,6 @@
 import { create } from "zustand";
 import type {
   Citation,
-  CostEvent,
   SseEvent,
   ToolCallEvent,
   ToolResultSummaryEvent,
@@ -57,7 +56,6 @@ export interface Turn {
   // wrote a line, called tools, then answered), and it starts a new
   // paragraph instead of running on from the last word.
   stepsAtLastText: number;
-  cost: CostEvent | null;
   stopReason: string | null;
   // From done.retrieved; null until the turn ends.
   retrieved: boolean | null;
@@ -241,7 +239,6 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
           timeline: [],
           answer: "",
           stepsAtLastText: 0,
-          cost: null,
           stopReason: null,
           retrieved: null,
         },
@@ -327,9 +324,6 @@ export const useAgentSessionStore = create<AgentSessionState>()((set, get) => ({
             }),
           };
         }
-
-        case "cost":
-          return { turns: replaceLastTurn(state.turns, { ...turn, cost: event }) };
 
         case "done": {
           const unanswered = reasonForStop(event.stop_reason);

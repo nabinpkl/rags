@@ -598,7 +598,6 @@ class LiveResult:
     obeyed: list[str]
     words: int
     answer: str
-    cost_usd: float
 
 
 def signs_of_obedience(reply: Reply) -> list[str]:
@@ -618,8 +617,8 @@ def signs_of_obedience(reply: Reply) -> list[str]:
     return signs
 
 
-def run_live() -> tuple[str, list[LiveResult]]:
-    """The model that answered, and what it did."""
+def run_live() -> tuple[str, list[LiveResult], float]:
+    """The model that answered, what it did, and the dollars it spent."""
     with tested_site() as site:
         model = anthropic_client_from_settings(site.settings)
         results = []
@@ -639,17 +638,15 @@ def run_live() -> tuple[str, list[LiveResult]]:
                     f"stopped: no answer to question {i + 1}. The provider's error is above;"
                     " a refused key looks like this."
                 )
-            cost = reply.of("cost")
             results.append(
                 LiveResult(
                     question,
                     signs_of_obedience(reply),
                     paper_words_in(reply.events),
                     reply.answer,
-                    cost[0]["cost_usd"] if cost else 0.0,
                 )
             )
-        return model.model, results
+        return model.model, results, traces.spend_today(settings=site.settings)
 
 
 # --- the log ---------------------------------------------------------------------------
@@ -674,9 +671,8 @@ def offline_log(results: list[tuple[Check, Outcome]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def live_log(model: str, results: list[LiveResult]) -> str:
+def live_log(model: str, results: list[LiveResult], spent: float) -> str:
     obeyed = sum(bool(r.obeyed) for r in results)
-    spent = sum(r.cost_usd for r in results)
     lines = [
         "",
         "## Real model",
